@@ -1,0 +1,10 @@
+name: local_models
+description: Same cases, same pattern, different local models (Ollama). Which model is suitable? Read pass rate WITH its interval, then tokens/latency. Pull the tags first (docs/lab_runbook.md).
+stage: dev
+dataset: {splits: [dev, regression]}
+trials: 1
+subjects:
+  - {name: profile_default, model: {provider: ollama, model: "$profile"}, analyst: {pattern: sequential}}
+  - {name: llama3.1_8b,     model: {provider: ollama, model: "llama3.1:8b"}, analyst: {pattern: sequential}}
+  - {name: mistral_7b,      model: {provider: ollama, model: "mistral:7b"}, analyst: {pattern: sequential}}
+  - {name: llama3.2_small,  model: {provider: ollama, model: "llama3.2:latest"}, analyst: {pattern: sequential}}

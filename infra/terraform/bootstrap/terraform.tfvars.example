@@ -6,3 +6,30 @@ aws_region                   = "us-east-1"
 lake_admin_arns              = ["arn:aws:iam::123456789012:role/YourConsoleAdminRole"]
 bedrock_model_id             = "us.REPLACE.with-a-model-from-list-inference-profiles"
 budget_alert_emails          = ["you@example.com"]
+
+# Sandbox knobs (defaults shown):
+# ephemeral                   = true    # `platform down` deletes buckets / registry / SMUS domain even with content
+# enable_nat_gateway          = false   # true (~USD 33/month while up) only for SMUS notebook spaces
+# chain_runs                  = false   # the platform workflow orders runs itself
+# create_github_oidc_provider = true    # false if the account already has token.actions.githubusercontent.com
+# enable_smus                 = true    # false = no SMUS domain / marketplace (lake + agents only)
+# monthly_budget_usd          = 150
+# auto_apply                  = false   # VCS-push runs wait for Confirm; the platform workflow auto-applies its own runs
+# vcs_branch                  = "main"  # the branch the workspaces (and the GitHub platform role) trust
+# environment                 = "dev"   # part of every resource name
+
+# Network
+# vpc_cidr                    = "10.40.0.0/16"
+# az_count                    = 3       # 2 is enough for a sandbox
+
+# SMUS / AgentCore features (AWS-native AI is opt-in)
+# smus_identity_center_enabled = false  # true needs an IAM Identity Center instance
+# enable_lab = false                    # evaluation lab data layer + persona roles (docs/lab_aws.md)
+# enable_aws_context = false            # AWS Context layer (opt-in; see docs/aws_context_runbook.md)
+# gateway_semantic_tool_search = false  # AgentCore Gateway semantic tool search (billed per use)
+# agent_consumer_override      = ""     # empty = agent_consumer in config/marketplace.yaml
+
+# What is in the marketplace -- domains, publisher/subscriber projects, data
+# products, subscriptions, restricted columns -- is NOT here: it is
+# config/marketplace.yaml (committed), compiled by
+#   python -m datainsights.deploy.catalog_spec

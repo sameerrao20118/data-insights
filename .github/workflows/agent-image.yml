@@ -1,16 +1,12 @@
-# Build the AgentCore agent image, prove it carries no data, push it to ECR,
-# and hand the new tag to the 30-agents HCP Terraform workspace
-# (docs/aws_deployment.md). Keyless on both sides: GitHub OIDC -> AWS, and
-# an HCP Terraform team token for the variable update.
+# Build the AgentCore agent image, prove it carries no data, push it to ECR.
+# Runs on its own (push to main / manual), where it also points the 30-agents
+# HCP Terraform workspace at the new tag and queues a plan; and as a step of
+# the one-click platform workflow (platform.yml), which applies 30-agents itself.
 #
-# Repository settings this needs (Settings -> Secrets and variables -> Actions):
-#   vars.AWS_REGION                  e.g. us-east-1
-#   vars.AWS_IMAGE_PUSH_ROLE_ARN     10-foundation output github_image_push_role_arn
-#   vars.ECR_REPOSITORY_URL          10-foundation output ecr_repository.url
-#   vars.TFC_AGENTS_WORKSPACE_ID     bootstrap output agents_workspace_id
-#   secrets.TF_API_TOKEN             HCP Terraform team token (write on the project)
-# Until AWS_IMAGE_PUSH_ROLE_ARN is set the job is skipped, so this workflow
-# is inert in a fork or before the foundation exists.
+# Repository settings: vars.AWS_REGION, vars.AWS_PLATFORM_ROLE_ARN,
+# vars.TFC_ORGANIZATION, vars.DATAINSIGHTS_ENV, secrets.TF_API_TOKEN
+# (bootstrap: terraform output github_settings). The ECR repository is found
+# in SSM, so nothing here changes between `platform down` and `up`.
 
 name: agent-image
 
@@ -29,41 +25,69 @@ on:
       - config/**
       - prompts/**
   workflow_dispatch:
+  workflow_call:
+    inputs:
+      update_workspace:
+        type: boolean
+        default: true
 
 permissions:
   contents: read
   id-token: write
 
-concurrency:
-  group: agent-image
-  cancel-in-progress: false
-
 jobs:
   image:
-    if: ${{ vars.AWS_IMAGE_PUSH_ROLE_ARN != '' }}
+    if: ${{ vars.AWS_PLATFORM_ROLE_ARN != '' }}
     runs-on: ubuntu-latest
     timeout-minutes: 40
     env:
-      IMAGE: ${{ vars.ECR_REPOSITORY_URL }}:${{ github.sha }}
+      DATAINSIGHTS_ENV: ${{ vars.DATAINSIGHTS_ENV || 'dev' }}
     steps:
       - uses: actions/checkout@v4
 
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.AWS_PLATFORM_ROLE_ARN }}
+          aws-region: ${{ vars.AWS_REGION }}
+
+      - name: Find the registry (SSM, written by 10-foundation)
+        id: ecr
+        run: |
+          if ! repo_url=$(aws ssm get-parameter --name "/datainsights/${DATAINSIGHTS_ENV}/ecr/repository" --query Parameter.Value --output text 2>/dev/null); then
+            # the sandbox is down: inside `platform up` that is an error, on a plain push it is not
+            if [ "${{ inputs.update_workspace }}" = "false" ]; then echo "no ECR repository in SSM -- 10-foundation not applied"; exit 1; fi
+            echo "::notice::platform is down (no ECR repository in SSM) -- nothing to build"
+            echo "exists=down" >> "$GITHUB_OUTPUT"; exit 0
+          fi
+          echo "image=${repo_url}:${GITHUB_SHA}" >> "$GITHUB_OUTPUT"
+          if aws ecr describe-images --repository-name "${repo_url#*/}" --image-ids imageTag="${GITHUB_SHA}" >/dev/null 2>&1; then
+            echo "exists=true" >> "$GITHUB_OUTPUT"; echo "image for ${GITHUB_SHA} already pushed -- skipping build"
+          else
+            echo "exists=false" >> "$GITHUB_OUTPUT"
+          fi
+
       - uses: docker/setup-qemu-action@v3
+        if: steps.ecr.outputs.exists == 'false'
         with:
           platforms: arm64
 
       - uses: docker/setup-buildx-action@v3
+        if: steps.ecr.outputs.exists == 'false'
 
       - name: Build (linux/arm64 -- AgentCore runs ARM64 only)
+        if: steps.ecr.outputs.exists == 'false'
         uses: docker/build-push-action@v6
         with:
           context: .
           platforms: linux/arm64
           load: true
           provenance: false
-          tags: ${{ env.IMAGE }}
+          tags: ${{ steps.ecr.outputs.image }}
 
       - name: Prove the image contains no data and no labels
+        if: steps.ecr.outputs.exists == 'false'
+        env:
+          IMAGE: ${{ steps.ecr.outputs.image }}
         run: |
           hits=$(docker run --rm --platform linux/arm64 --entrypoint sh "$IMAGE" -c \
             'find /app \( -name "*.csv" -o -name "*.parquet" -o -path "*protected_evaluator_only*" -o -path "*output_fdm*" \) -print')
@@ -71,23 +95,22 @@ jobs:
           docker run --rm --platform linux/arm64 --entrypoint python "$IMAGE" -c \
             "import agents.entrypoint as e; assert e.app is not None; print('entrypoint imports, AgentCore app present')"
 
-      - uses: aws-actions/configure-aws-credentials@v4
-        with:
-          role-to-assume: ${{ vars.AWS_IMAGE_PUSH_ROLE_ARN }}
-          aws-region: ${{ vars.AWS_REGION }}
-
       - uses: aws-actions/amazon-ecr-login@v2
+        if: steps.ecr.outputs.exists == 'false'
 
       - name: Push (immutable tag = commit sha)
-        run: docker push "$IMAGE"
+        if: steps.ecr.outputs.exists == 'false'
+        run: docker push "${{ steps.ecr.outputs.image }}"
 
       - name: Point the 30-agents workspace at the new tag and queue a plan
+        if: ${{ inputs.update_workspace != false && steps.ecr.outputs.exists != 'down' }}
         env:
           TF_API_TOKEN: ${{ secrets.TF_API_TOKEN }}
-          WS: ${{ vars.TFC_AGENTS_WORKSPACE_ID }}
+          ORG: ${{ vars.TFC_ORGANIZATION }}
         run: |
           api=https://app.terraform.io/api/v2
           auth=(-H "Authorization: Bearer $TF_API_TOKEN" -H "Content-Type: application/vnd.api+json")
+          WS=$(curl -sf "${auth[@]}" "$api/organizations/$ORG/workspaces/datainsights-30-agents" | jq -r .data.id)
           var_id=$(curl -sf "${auth[@]}" "$api/workspaces/$WS/vars" | jq -r '.data[] | select(.attributes.key=="agent_image_tag") | .id')
           [ -n "$var_id" ] || { echo "agent_image_tag variable not found -- run infra/terraform/bootstrap"; exit 1; }
           curl -sf "${auth[@]}" -X PATCH "$api/workspaces/$WS/vars/$var_id" \

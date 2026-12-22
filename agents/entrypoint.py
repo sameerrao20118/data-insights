@@ -65,6 +65,10 @@ def invoke(payload: dict) -> dict:
 
     if payload.get("action", "client") == "book":
         return invoke_book(payload)
+    if payload.get("action") == "lab":
+        from lab.aws import run_on_aws        # the evaluation lab (docs/lab_aws.md); Bedrock is reachable only here
+
+        return run_on_aws(payload)
     prty_id = payload["prty_id"]
     domain = payload.get("domain", "all")
     specs = all_specs()

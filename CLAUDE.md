@@ -31,13 +31,25 @@ see `docs/current_state.md`. For the pipeline and module layout: see
   (dated `cost.paid_authorization`) AND `DATAINSIGHTS_PAID_AWS_AUTHORIZED=1`,
   which only `infra/terraform` sets on the runtime. Don't widen it: no
   Bedrock from any other profile, no second model, no paid fallback. See
-  `docs/aws_deployment.md`.
+  `docs/aws_deployment.md`. **Widened (owner decision 2026-11-24), inside
+  the owner's AWS sandbox only:** AWS-native AI features of the deployed
+  platform — SageMaker Data Agent in SMUS, SMUS catalog AI metadata
+  suggestions, AWS Context once generally available, AgentCore Gateway
+  semantic tool search, and Bedrock across AgentCore runtimes (one model
+  family). Each stays opt-in and off by default in code/Terraform
+  (`enableBusinessNameGeneration: false`, `gateway_semantic_tool_search =
+  false`); turning one on is the owner's choice at apply time. Local
+  profiles, the dashboard, tests and CI remain Ollama-only and unchanged.
+  See `docs/marketplace_target_architecture.md`.
 - **No production deployment or external communication.** No emails, no
   CRM writes, no converting the Snowflake trial to paid. **AWS
   provisioning is authorized (2026-10-23) only as `infra/terraform`,
   planned/applied by the owner through HCP Terraform into their own
   account** — never applied from a session, no ad-hoc `aws` CLI resource
-  creation. Mark real AWS integration as NOT RUN until it actually runs.
+  creation. The owner's one-click `.github/workflows/platform.yml` (up/down
+  via HCP Terraform, then the data/marketplace/smoke steps as the GitHub
+  platform role) is part of that authorization; a session never triggers
+  it. Mark real AWS integration as NOT RUN until it actually runs.
 - **Keep source/detector/ranking/narrative/evaluator roles separate.**
   The detector and narrator never see ground truth; only
   `evaluation/evaluate.py` does, and it does not feed back into detection

@@ -1,13 +1,19 @@
 # SageMaker Unified Studio (DataZone V2 domain) as the data-mesh control
-# plane: one PRODUCER project per data domain, one CONSUMER project for the
-# NBA agents, a project profile (Tooling + Lakehouse database) every
-# project is created from, and a business glossary of the NBA categories.
+# plane, all of it generated from catalog_spec.json (config/marketplace.yaml
+# + the semantic layer, datainsights/deploy/catalog_spec.py):
+#   * PUBLISHER projects (each domain publishes from the project
+#     marketplace.yaml names -- one per domain by default, or shared),
+#     one SUBSCRIBER project per marketplace consumer, and a GOVERNANCE
+#     project that owns the shared glossaries and metadata form types
+#     (federated governance; it may be a publisher project too);
+#   * a project profile (Tooling + Lakehouse database) every project uses;
+#   * the business glossaries and the metadata form types.
 #
-# What Terraform does NOT do here (docs/aws_deployment.md, step 6): import
-# each domain's Glue database into its producer project's catalog, publish
-# the assets and subscribe the consumer project. Those need the project
-# environments' generated roles, which only exist after this applies --
-# datainsights/deploy/smus_catalog.py does it, or the SMUS portal does.
+# What Terraform does NOT do here: import each domain's tables, enrich and
+# publish the assets as data products, and run subscribe -> approve. Those
+# need the project environments' generated roles, which only exist after
+# this applies -- datainsights/deploy/marketplace.py does it (the platform
+# workflow runs it right after this stack).
 #
 # NOT RUN. The blueprint names (Tooling, DataLake) and their regional
 # parameter keys follow the SMUS V2 docs as of 2026; a wrong one fails at
@@ -42,9 +48,20 @@ variable "producer_domains" {
   description = "domain -> Glue database it owns"
 }
 
-variable "consumer_project_name" {
+variable "producer_projects" {
+  type        = map(string)
+  default     = {}
+  description = "domain -> the SMUS project that publishes it (catalog_spec.json producers[*].project). Missing domains get their own project."
+}
+
+variable "consumer_projects" {
+  type        = map(string)
+  description = "consumer project name -> description (marketplace consumers)."
+}
+
+variable "governance_project_name" {
   type    = string
-  default = "nba-agents"
+  default = "governance"
 }
 
 variable "owner_arns" {
@@ -57,10 +74,22 @@ variable "identity_center_enabled" {
   default = false
 }
 
-variable "glossary_terms" {
+variable "glossaries" {
+  type        = map(map(string))
+  default     = {}
+  description = "glossary name -> { term -> short description }."
+}
+
+variable "form_types" {
   type        = map(string)
   default     = {}
-  description = "term -> short description (the NBA categories)."
+  description = "metadata form type name -> Smithy model."
+}
+
+variable "ephemeral" {
+  type        = bool
+  default     = false
+  description = "true = destroy removes the domain and its bucket even when they still hold content (sandbox)."
 }
 
 data "aws_caller_identity" "current" {}
@@ -139,8 +168,9 @@ resource "aws_iam_role_policy_attachment" "manage_access" {
 }
 
 module "bucket" {
-  source = "../secure_bucket"
-  name   = "${var.name_prefix}-smus-${local.account_id}"
+  source        = "../secure_bucket"
+  name          = "${var.name_prefix}-smus-${local.account_id}"
+  force_destroy = var.ephemeral
 }
 
 # --- the domain ---------------------------------------------------------------
@@ -151,6 +181,7 @@ resource "aws_datazone_domain" "this" {
   domain_version        = "V2"
   domain_execution_role = aws_iam_role.domain_execution.arn
   service_role          = aws_iam_role.domain_service.arn
+  skip_deletion_check   = var.ephemeral
 
   dynamic "single_sign_on" {
     for_each = var.identity_center_enabled ? [1] : []
@@ -266,17 +297,29 @@ resource "awscc_datazone_user_profile" "owner" {
   status            = "ASSIGNED"
 }
 
-# --- projects: producers + the agent consumer -----------------------------------
+# --- projects: publishers, subscribers, governance --------------------------------
+# Keyed by the project's real name (hyphens), which is also its SSM key
+# (smus/project/<name>) and what marketplace.py looks up.
 
 locals {
+  publisher_of = { for d, db in var.producer_domains : d => replace(lookup(var.producer_projects, d, d), "_", "-") }
+  publishers = { for p in distinct(values(local.publisher_of)) : p => {
+    domains   = sort([for d, proj in local.publisher_of : d if proj == p])
+    databases = sort([for d, proj in local.publisher_of : var.producer_domains[d] if proj == p])
+  } }
+  governance_name = replace(var.governance_project_name, "_", "-")
   projects = merge(
-    { for d, db in var.producer_domains : d => {
-      description = "PRODUCER -- the ${d} domain. Owns Glue database ${db}, its DQ rules, and publishes its tables as data products."
-      role        = "producer"
+    { for p, v in local.publishers : p => {
+      description = "PUBLISHER -- domain(s) ${join(", ", v.domains)}. Owns Glue database(s) ${join(", ", v.databases)}, their DQ rules, and publishes their tables as data products."
+      role        = "publisher"
+      domains     = join(" ", v.domains)
     } },
-    { (var.consumer_project_name) = {
-      description = "CONSUMER -- the NBA agents. Subscribes to the producer domains' data products; explore here what the AgentCore agents read."
-      role        = "consumer"
+    { for c, desc in var.consumer_projects : replace(c, "_", "-") => { description = desc, role = "subscriber", domains = "none" } },
+    # a publisher project may also govern; it keeps its publisher description
+    contains(keys(local.publishers), local.governance_name) ? {} : { (local.governance_name) = {
+      description = "GOVERNANCE -- owns the shared business glossaries and metadata form types every domain uses."
+      role        = "governance"
+      domains     = "none"
     } },
   )
   memberships = { for pair in setproduct(keys(local.projects), var.owner_arns) : "${pair[0]}|${pair[1]}" => {
@@ -287,14 +330,14 @@ locals {
 
 resource "awscc_datazone_project" "this" {
   for_each           = local.projects
-  name               = replace(each.key, "_", "-")
+  name               = each.key
   description        = each.value.description
   domain_identifier  = aws_datazone_domain.this.id
   domain_unit_id     = aws_datazone_domain.this.root_domain_unit_id
   project_profile_id = awscc_datazone_project_profile.mesh.project_profile_id
   resource_tags = [
     { key = "mesh-role", value = each.value.role },
-    { key = "domain", value = each.key },
+    { key = "domains", value = each.value.domains },
   ]
   depends_on = [aws_datazone_policy_grant.create_projects]
 }
@@ -307,23 +350,40 @@ resource "awscc_datazone_project_membership" "owner" {
   member             = { user_identifier = awscc_datazone_user_profile.owner[each.value.arn].user_profile_id }
 }
 
-# --- business glossary: the NBA categories ------------------------------------------
+# --- business glossaries + metadata form types (owned by governance) --------------
 
-resource "aws_datazone_glossary" "nba" {
-  count                     = length(var.glossary_terms) > 0 ? 1 : 0
+locals {
+  governance_project_id = awscc_datazone_project.this[local.governance_name].project_id
+  terms                 = merge([for g, terms in var.glossaries : { for t, d in terms : "${g}|${t}" => { glossary = g, term = t, description = d } }]...)
+}
+
+resource "aws_datazone_glossary" "this" {
+  for_each                  = var.glossaries
   domain_identifier         = aws_datazone_domain.this.id
-  owning_project_identifier = awscc_datazone_project.this[var.consumer_project_name].project_id
-  name                      = "NBA categories"
+  owning_project_identifier = local.governance_project_id
+  name                      = each.key
   status                    = "ENABLED"
 }
 
-resource "aws_datazone_glossary_term" "nba" {
-  for_each            = length(var.glossary_terms) > 0 ? var.glossary_terms : {}
+resource "aws_datazone_glossary_term" "this" {
+  for_each            = local.terms
   domain_identifier   = aws_datazone_domain.this.id
-  glossary_identifier = aws_datazone_glossary.nba[0].id
-  name                = each.key
-  short_description   = each.value
+  glossary_identifier = aws_datazone_glossary.this[each.value.glossary].id
+  name                = each.value.term
+  short_description   = substr(each.value.description, 0, 1024)
   status              = "ENABLED"
+}
+
+resource "aws_datazone_form_type" "this" {
+  for_each                  = var.form_types
+  domain_identifier         = aws_datazone_domain.this.id
+  owning_project_identifier = local.governance_project_id
+  name                      = each.key
+  description               = "Generated by datainsights/deploy/catalog_spec.py"
+  status                    = "ENABLED"
+  model {
+    smithy = each.value
+  }
 }
 
 output "domain_id" {
@@ -338,6 +398,19 @@ output "project_ids" {
   value = { for k, p in awscc_datazone_project.this : k => p.project_id }
 }
 
+output "publisher_projects" {
+  description = "publisher project -> the domains it publishes"
+  value       = { for p, v in local.publishers : p => v.domains }
+}
+
 output "project_profile_id" {
   value = awscc_datazone_project_profile.mesh.project_profile_id
+}
+
+output "glossary_ids" {
+  value = { for g, r in aws_datazone_glossary.this : g => r.id }
+}
+
+output "form_type_names" {
+  value = keys(aws_datazone_form_type.this)
 }

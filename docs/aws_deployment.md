@@ -1,201 +1,263 @@
-# AWS deployment — HCP Terraform → AWS foundation → data mesh (SMUS) → AgentCore agents
+# AWS sandbox — one click up, one click down
 
-Authorized 2026-10-23 by the project owner: provisioning in **your own AWS
-account** through HCP Terraform, and **Amazon Bedrock for the AgentCore
-deployment only**. Everything local (laptop, dashboard, CI, tests) stays
-Ollama-only and hard-blocked from paid calls — see "The paid-inference
-gate" below.
+HCP Terraform → AWS foundation → data mesh + SMUS data marketplace → AgentCore (Runtime + Gateway + Memory)
 
-**Status: NOT RUN against AWS.** Every Terraform stack passes
-`terraform validate` against the real provider schemas (aws 6.70,
-awscc 1.107, tfe 0.82). The Python paths pass the test suite with fakes
-and DuckDB standing in for AWS. Nothing has been planned against a real
-account, applied, built, pushed or invoked. The first real plan/apply is
-yours.
+Authorized by the project owner: provisioning in **your own AWS account**
+through HCP Terraform (2026-10-23), and AWS-native AI inside that sandbox
+(2026-11-24, see `CLAUDE.md`). Everything local (laptop, dashboard, CI,
+tests) stays Ollama-only.
 
-## What gets built
+**Status: NOT RUN against AWS or HCP Terraform.**
+
+- Every Terraform root passes `terraform validate` against the provider schemas, at the versions in the lock files: aws 6.74.0, awscc 1.111.0, tfe 0.84.0, archive 2.8.1.
+- The Python paths pass the test suite with fakes. Every DataZone and Lake Formation request the marketplace script makes is validated against the real boto3 1.43.83 service model.
+- Nothing has been planned against a real account, applied, built, pushed or invoked.
+
+## The one click
+
+**Actions → platform → Run workflow → `up`** (or `down`).
 
 ```
- HCP Terraform project "datainsights"  (VCS-driven, OIDC to AWS: read-only role for plan, admin role for apply)
- ├─ 00-bootstrap      (run once, locally)  OIDC provider + roles, workspaces, variable set, run triggers
- ├─ 10-foundation  →  VPC (3 private subnets, 1 NAT), KMS, one lake bucket per domain,
- │                    artifacts + Athena-results buckets, Athena workgroup (1 GB/query cap), ECR,
- │                    Lake Formation admins + LF-tags, GitHub OIDC push role, budget
- ├─ 20-data-mesh   →  per contract domain (kernel, lending): Glue DB (LF-tagged), contract-typed
- │      ▲ run          Parquet tables, Glue DQ rulesets, Glue 5.1 curation job
- │      │ trigger      market_events: Glue DB + CSV table over the event feed
- │                    LF data-access role + registered lake locations
- │                    SMUS V2 domain, Tooling + Lakehouse blueprints, project profile,
- │                    producer projects (kernel, lending, market_events), consumer project (nba-agents),
- │                    "NBA categories" glossary (from config/categories.yaml)
- └─ 30-agents      →  AgentCore Runtime (the repo's container), execution role, Bedrock guardrail,
-                      DynamoDB run ledger, insights bucket, LF-tag SELECT grants for the agent
+up    1 foundation    HCP apply 10-foundation  VPC (no NAT by default), KMS, a lake bucket per domain, Athena (1 GB/query cap),
+                                               ECR, Lake Formation admins + LF-tags, budget
+      2 mesh          HCP apply 20-data-mesh   per domain: Glue DB, contract-typed tables, Glue DQ rulesets, Glue 5.1 job
+                                               SMUS V2 domain; producer, consumer and governance projects; the business
+                                               glossaries and metadata form types (all from catalog_spec.json)
+      3 data          workflow                 generate synthetic data, upload the allow-listed files, run Glue curation + DQ
+      4 marketplace   workflow                 PUBLISH: grants, Glue data source, assets enriched (README, terms, forms),
+                                               data products published. SUBSCRIBE: each consumer requests its products,
+                                               auto-approved (simulated producer)
+      5 image         workflow                 build ARM64, prove there's no data in it, push :<sha> (skipped if it exists)
+      6 agents        HCP apply 30-agents      AgentCore Runtime (NBA agent), Gateway (MCP) + marketplace-tools Lambda,
+                                               Memory, guardrail, run ledger, insights bucket
+      7 smoke         workflow                 one whole-book agent run + the Gateway's MCP tools/list
+down  marketplace teardown (subscriptions, products, assets, data sources) -> destroy 30 -> 20 -> 10
 ```
 
-**One source of truth for the lake schema:** `config/entities_fdm.yaml` →
-`python -m datainsights.deploy.lake_contract` → `infra/terraform/stacks/20-data-mesh/lake_tables.json`.
-Terraform builds the tables and DQ rules from that JSON, the Glue job casts
-to it, and `tests/test_aws_read_path.py` loads local data the same way and
-asserts the **whole book gives identical recommendations** through the
-lake-shaped SQL source as through local files. CI fails if the JSON is stale.
+- `datainsights/deploy/platform_ctl.py` queues each HCP run with **auto-apply** and waits for it. Every apply and destroy still runs in HCP Terraform, with state and logs there.
+- The same command works from a laptop: `python -m datainsights.deploy.platform_ctl up|down`.
+- **`down` keeps only the bootstrap:** the HCP workspaces and two IAM roles, which cost nothing. The buckets, image registry and SMUS domain are deleted even if they hold content, because `ephemeral = true` by default.
+- VCS pushes still queue normal runs that wait for a Confirm click. Run triggers are off (`chain_runs = false`), because the workflow orders the runs itself.
 
-**How the agent reads data:** Athena over the curated Glue databases, one
-per domain (`source.backend: glue_athena`, `domain_schema_map`). It has no
-S3 permission on the lake. Lake Formation vends access through LF-tag
-grants (`domain IN (kernel, lending)`).
+## The data marketplace (publish → subscribe)
 
-**What the agent writes:** `s3://<insights bucket>/insights/<as_of>/<run_id>/` and
-`.../insights/latest/`: `fdm_rm_worklist.csv`, `fdm_rm_digest.md`,
-`fdm_insights.json`. It also writes one DynamoDB ledger item per run, with a
-cross-session lock (`max_concurrent_runs: 1`).
+`config/marketplace.yaml` says who publishes what and who subscribes to
+what. `python -m datainsights.deploy.catalog_spec` compiles it, together
+with the semantic layer, into `infra/terraform/stacks/20-data-mesh/catalog_spec.json`.
+CI fails if that file is stale.
 
-## The paid-inference gate (two keys)
-
-| Key | Where it lives | What it does |
-|---|---|---|
-| `config/profiles/fdm_agentcore.yaml`: `llm.provider: bedrock` + dated `cost.paid_authorization` | git (reviewed) | `datainsights/config.py` refuses Bedrock, or any paid flag, on any profile that isn't `runtime.target: agentcore` with that authorization |
-| `DATAINSIGHTS_PAID_AWS_AUTHORIZED=1` | set only on the AgentCore Runtime by `modules/agent_runtime` | `agents/model_factory.get_model()` raises `PermissionError` without it, so a laptop loading the agentcore profile still can't call Bedrock |
-
-Other limits: the runtime role can invoke **one** model (`bedrock_model_id`)
-and nothing else. Every call goes through a Bedrock guardrail that
-anonymises personal and account identifiers. Whole-book runs never narrate
-(no LLM calls). Only single-client calls with `narrate: true` reach
-Bedrock. Snowflake Cortex and the internal Model Gateway remain
-unauthorized.
-
-## Runbook
-
-### 0. Prerequisites (once)
-
-- AWS account and a console admin role. Note its ARN; this is `lake_admin_arns`.
-- A region that offers AgentCore Runtime, SageMaker Unified Studio and your model. `us-east-1` is the default.
-- **Bedrock model access:** in the Bedrock console, enable the model you'll use. Anthropic models need the one-time use-case form, which you submit yourself; Terraform doesn't. Get the ID: `aws bedrock list-inference-profiles --query "inferenceProfileSummaries[].inferenceProfileId"`.
-- HCP Terraform: an organization, `terraform login`, and the **HCP Terraform GitHub App** installed on the repo's account (Org settings → Version control).
-- Push this repo, including this branch, to GitHub. Workspaces track `main` by default (`vcs_branch`).
-- Billing → Cost allocation tags: activate `project`, so the budget's tag filter has data.
-
-### 1. Bootstrap (locally, once)
-
-```bash
-cd infra/terraform/bootstrap
-cp terraform.tfvars.example terraform.tfvars        # fill in; gitignored
-export TF_CLOUD_ORGANIZATION=<your-hcp-org>
-terraform init                                      # creates workspace datainsights-00-bootstrap
-#  -> in HCP Terraform set that workspace's Execution Mode to "Local"
-terraform apply                                     # uses YOUR AWS credentials, once
-```
-
-This creates the OIDC trust and two roles (`hcp-terraform-datainsights-plan` with ReadOnlyAccess,
-`-apply` with AdministratorAccess). It also creates the three VCS-driven
-workspaces with their inputs, state sharing and run triggers. After this,
-no AWS keys exist anywhere in HCP Terraform.
-
-### 2. Foundation
-
-In HCP Terraform, open `datainsights-10-foundation` and start a new run. Review the plan, then confirm.
-
-- **Read this first:** `aws_lakeformation_data_lake_settings` is account-wide. It replaces the Lake Formation admins and turns off IAM-only access for new databases. On a fresh account that is what you want; on a shared one, review it.
-
-A successful apply queues a plan in `20-data-mesh` (run trigger).
-
-### 3. Data mesh + SMUS
-
-Confirm the `datainsights-20-data-mesh` plan. SMUS project creation deploys
-each project's Tooling and Lakehouse environments in the background. That
-takes several minutes after the apply finishes.
-
-### 4. Load and curate the data (producer step)
-
-```bash
-python -m data_generator.fdm.generate_fdm --seed 42 && python -m data_generator.fdm.generate_fdm_events
-pip install -r requirements-aws.txt
-python -m datainsights.deploy.publish_raw --curate   # upload the allow-listed CSVs, run each domain's Glue job, wait
-```
-
-Only contracted tables and the event file are uploaded. Holdouts and
-`protected_evaluator_only/` can't be. A cast failure or a failed DQ rule
-fails that domain's job. Glue DQ results appear in the Glue console for
-each table.
-
-### 5. Build and deploy the agent
-
-1. Set the GitHub Actions variables and secret listed at the top of `.github/workflows/agent-image.yml`. Their values are outputs of `10-foundation` and `bootstrap`.
-2. Run the **agent-image** workflow (Actions → agent-image → Run workflow). It builds ARM64, checks the image contains no CSV, Parquet or protected paths, pushes `:<sha>`, sets `agent_image_tag` on `30-agents`, and queues a run.
-3. Confirm the `datainsights-30-agents` plan. Until an image exists, this plan fails on purpose with "image not found".
-
-### 6. Publish the data products in SMUS (the data-mesh loop)
-
-```bash
-python -m datainsights.deploy.smus_catalog
-```
-
-For each producer project, this grants the project role Lake Formation
-access with grant option, creates a Glue data source that publishes on
-import, and runs it. Then, in the SMUS portal (`20-data-mesh` output
-`smus.portal_url`):
-
-1. Project **nba-agents** → *Discover* → find the kernel and lending assets → *Subscribe*.
-2. The producer project (**kernel**, **lending**) → *Subscription requests* → *Approve*. SMUS applies the Lake Formation grants. No manual IAM grant is involved.
-3. In **nba-agents**, query the subscribed tables in the query editor or a notebook. This is the same data the AgentCore agent reads, so you can explore the structures it reasons over.
-
-If the script's DataZone calls fail (the SMUS API is newer than the tested
-SDK), do steps 1–3 in the portal. Under the producer project: *Data* →
-*Add data source* → *AWS Glue* → the domain's database, with *Publish on
-import* on.
-
-### 7. Run the agents
-
-```bash
-python -m datainsights.deploy.invoke_agent --action book                 # whole book, no LLM -> S3 worklist + ledger
-python -m datainsights.deploy.invoke_agent --prty-id PRTY00036           # one client, Bedrock-narrated (billed)
-aws s3 cp s3://<insights bucket>/insights/latest/fdm_rm_digest.md -
-```
-
-Logs and traces are in CloudWatch under `/aws/bedrock-agentcore/runtimes/...`.
-For the GenAI Observability dashboard, enable CloudWatch Transaction Search
-once per account.
-
-## Cost: what runs when idle
-
-| Always on | Roughly |
+| From the semantic layer | Becomes in SMUS |
 |---|---|
-| NAT gateway (`enable_nat_gateway`) | ~USD 33/month + data. Set `false` if you won't use SMUS spaces |
-| KMS key | USD 1/month |
-| SMUS domain / projects | no idle charge for the domain; notebook spaces bill only while running |
+| `semantic_model.yaml` concepts + `marketplace.yaml` definitions | Glossary **"Banking concepts"** |
+| `categories.yaml` | Glossary **"NBA categories"** |
+| `entities_*.yaml` grain, key, as-of rule, provenance, owner, freshness | Metadata form **DataProductContract** on every asset |
+| binding `joins` + any field named like another concept's key | Metadata form **DataRelationships** (cross-domain joins included) |
+| binding field → column | Glossary terms on the asset; on its columns where the column form type exists |
+| all of the above | The asset's **README** (description) |
+| `marketplace.yaml` `data_products` | **Data products** bundling the assets, published |
+| `marketplace.yaml` `consumers` | Consumer projects + subscription requests (`auto_approve: true` simulates the producer) |
+| `marketplace.yaml` `restricted` | Flagged in form + README; the product is subscribable only by the listed consumers; Lake Formation excludes the column from the Gateway's tools |
 
-Pay-per-use: Glue (2 × G.1X workers per curation run, a few minutes),
-Athena (USD 5/TB scanned; this dataset is MBs; a 1 GB per-query cap is
-enforced), AgentCore Runtime (active vCPU/GB-seconds only), Bedrock
-(tokens; only narrated single-client calls), DynamoDB on-demand, S3,
-CloudWatch. The budget in `10-foundation` alerts at 80% forecast and 100%
-actual if you set `budget_alert_emails`.
+**Seeded marketplace:**
+- producers `kernel`, `lending`, `market-events`;
+- products `party-and-accounts`, `lending-and-collateral`, `market-events`;
+- consumers `nba-agents` (all three) and `rm-analytics` (lending + events only);
+- a `governance` project that owns the glossaries and form types.
 
-## Teardown
+**A new data product from a new schema** takes no Python or Terraform
+edit. Add the contract + binding (the onboarding kit proposes both), the
+domain and the product to `marketplace.yaml`, regenerate the specs, and
+push. A new domain needs nothing else: `10-foundation` derives its lake
+buckets from the generated specs, so apply it before `20-data-mesh` (the
+platform workflow does). A `check` block in 20-data-mesh fails the plan if
+10-foundation is behind.
 
-Destroy in reverse: `30-agents` → `20-data-mesh` → `10-foundation`, each
-from Workspace → Settings → Destruction. Then destroy bootstrap locally.
-Versioned buckets with objects block destroy by design; empty them first.
-The SMUS domain deletes its projects' environments, which can take a while.
+### The SMUS projects (all from `marketplace.yaml`)
+
+Terraform creates every project; the marketplace script publishes into and
+subscribes from them.
+
+| Role | Comes from | Seeded |
+|---|---|---|
+| **Publisher** | each domain's `publisher_project` (default: the domain's own name) | `kernel`, `lending`, `market-events` |
+| **Subscriber** | one per entry under `consumers` | `nba-agents`, `rm-analytics` |
+| **Governance** (owns glossaries + form types) | `governance_project`; may be a publisher's name | `governance` |
+| **The Gateway's view** | `agent_consumer`: whose subscriptions the Gateway tools can read | `nba-agents` |
+
+The minimal **one publisher + one subscriber** layout is a config edit:
+
+```yaml
+governance_project: data-publisher        # the publisher also owns the glossaries
+domains:
+  kernel:        { publisher_project: data-publisher, ... }
+  lending:       { publisher_project: data-publisher, ... }
+  market_events: { publisher_project: data-publisher, ... }
+consumers:
+  nba-agents: { ... }                      # delete rm-analytics
+```
+
+Then `python -m datainsights.deploy.catalog_spec` and push. The compiler
+refuses a layout that can't work: a project that both publishes and
+subscribes, a governance project that subscribes, an `agent_consumer` that
+isn't a consumer, or a name that isn't `[a-z0-9-]`.
+
+Changing the layout on a running sandbox replaces projects. Run `down`, change
+it, then `up`, rather than applying it over a live marketplace.
+
+## AgentCore: what there is to experiment with
+
+| Feature | Where | Try |
+|---|---|---|
+| **Runtime** | the NBA agent container | `python -m datainsights.deploy.invoke_agent --action book` (no LLM); `--prty-id PRTY00036` (Bedrock narration, billed) |
+| **Gateway (MCP)** | `modules/agent_gateway`, AWS_IAM auth | Connect any MCP client with SigV4 to SSM `agent/gateway_url`. The tools are search / describe / explain_term / query (read-only, guarded) / get_nba_recommendations. |
+| **Gateway semantic tool search** | `gateway_semantic_tool_search` (off by default) | Set `true` on 30-agents and apply |
+| **Memory** | short-term, 7-day expiry | `DATAINSIGHTS_MEMORY_ID` is on the runtime. The runtime role can create and read events in it. |
+| **Observability** | CloudWatch `/aws/bedrock-agentcore/...` | Enable CloudWatch Transaction Search once per account for the GenAI dashboard |
+| **Data Agent** | SMUS portal → a project → notebook / Query Editor | Ask in business terms ("collateral value by sector"). It reads the glossaries, forms and READMEs generated above. Notebooks need `enable_nat_gateway = true`. |
+
+What the Gateway's tools can read is exactly what the `nba-agents`
+consumer subscribes to in `marketplace.yaml`, with restricted columns
+excluded by Lake Formation. `sql_guard` additionally rejects anything
+that isn't a single qualified SELECT on those databases.
+
+## AWS Context layer (opt-in)
+
+An optional semantic/context layer over the Glue catalog: AWS Context indexes
+the table and column descriptions (written by `20-data-mesh` from
+`catalog_spec.json`) and the Gateway exposes `search_context`,
+`traverse_context` and `execute_sql` next to the existing marketplace tools.
+
+* **Off by default.** Set `enable_aws_context = true` in bootstrap's
+  `terraform.tfvars` (owner's sandbox only; CLAUDE.md, 2026-11-24 decision).
+* Terraform owns the two IAM roles, their Lake Formation grants, the Lambda's
+  permissions (search/traverse/execute only; AgenticRetrieve, traces and
+  changes are explicitly denied) and the role pointers in SSM.
+* Terraform and CloudFormation have **no resource** for AWS Context or Glue
+  auto-discovery, so the workflow's `context` stage (after `agents`, before
+  `smoke`) runs `datainsights.deploy.context_ctl up`, and `down` runs
+  `context_ctl teardown` **first**. Manual console steps for both directions:
+  [aws_context_runbook.md](aws_context_runbook.md).
+* Destroying the HCP workspaces directly (not through `down`) leaves the
+  connection and agent context behind.
+* **Verified offline:** requests validated against the real service model
+  (vendored under `infra/lambda/marketplace_tools/botocore_data`), idempotent
+  up, ordered teardown, SQL guard, IAM trust/deny rules, stage order.
+  **NOT RUN:** any call to a live AWS account; ingestion time, search quality
+  and cost are unmeasured.
+
+## Where every setting lives
+
+| What | File | Committed? |
+|---|---|---|
+| Account, region, environment, HCP org, GitHub repo + branch, admin ARNs, Bedrock model, budget, NAT, VPC CIDR, AZ count, `ephemeral`, SMUS on/off, Identity Center, Gateway semantic search, the Gateway's consumer override | `infra/terraform/bootstrap/terraform.tfvars` (from `terraform.tfvars.example`) | no (gitignored). Bootstrap writes them into the three HCP workspaces as variables |
+| Domains, publisher / subscriber / governance projects, data products, subscriptions, restricted columns, `auto_approve`, business definitions, `agent_consumer` | `config/marketplace.yaml` | yes. Compiled to `catalog_spec.json`; CI fails if stale |
+| Tables, columns, grain, keys, domains of the physical data | `config/entities_*.yaml` + `config/bindings/*.yaml` | yes. Compiled to `lake_tables.json` |
+| The agent's behaviour on AgentCore (Bedrock provider, dated paid authorization) | `config/profiles/fdm_agentcore.yaml` | yes |
+| What the workflow uses to reach AWS and HCP | GitHub repo variables `AWS_REGION`, `AWS_PLATFORM_ROLE_ARN`, `TFC_ORGANIZATION`, `DATAINSIGHTS_ENV` + secret `TF_API_TOKEN` | GitHub settings. `terraform output github_settings` prints them |
+
+You never edit the stacks' `variables.tf`. To change a bootstrap setting,
+edit `terraform.tfvars` and re-run `terraform apply` in bootstrap; the next
+`platform up` uses it. `extra_data_domains` (10-foundation) is the one stack
+variable left unset by bootstrap: it only exists to add a bucket for a domain
+that isn't in the config yet.
+
+## First-time setup (once per account)
+
+1. **AWS:**
+   - Pick a region with AgentCore, SMUS and your Bedrock model (default `us-east-1`).
+   - Enable Bedrock model access for your model. Anthropic models need the one-time use-case form.
+   - Activate the cost-allocation tag `project`.
+2. **HCP Terraform:**
+   - an organization;
+   - `terraform login`;
+   - the HCP Terraform GitHub App on the repo's account;
+   - an API token that can queue runs and edit variables in the project. A user token works; a team token is better.
+3. **Push** the repo to GitHub, with the branch the workspaces track (`vcs_branch`, default `main`).
+4. **Bootstrap**, locally, once, with your own AWS credentials:
+   ```bash
+   cd infra/terraform/bootstrap
+   cp terraform.tfvars.example terraform.tfvars   # fill in; gitignored
+   export TF_CLOUD_ORGANIZATION=<your-hcp-org>
+   terraform init        # then set workspace datainsights-00-bootstrap to Execution Mode "Local"
+   terraform apply
+   terraform output github_settings
+   ```
+   This creates:
+   - the HCP OIDC trust and the plan (ReadOnly) and apply (Admin) roles;
+   - the three VCS-driven workspaces with their variables;
+   - the GitHub OIDC trust and the **platform role**.
+5. **GitHub:** set the four variables and the one secret that `github_settings` prints. Then press **Run workflow**.
+
+Before the first `up`, read this: `aws_lakeformation_data_lake_settings`
+in 10-foundation is **account-wide**. It replaces the Lake Formation
+admins. On a fresh sandbox account that's what you want.
+
+## Cost
+
+| While up, idle | Roughly |
+|---|---|
+| KMS key | USD 1/month (pro-rated) |
+| SSM parameters, IAM, Glue catalog, SMUS domain, Gateway, Memory, Lambda | nothing idle |
+| NAT gateway | **off by default.** ~USD 33/month if you set `enable_nat_gateway = true` for SMUS notebooks |
+
+| Per use | |
+|---|---|
+| Glue curation | 2 × G.1X workers for a few minutes per domain, on each `up` |
+| Athena | USD 5/TB scanned; this data is MBs; 1 GB/query cap |
+| AgentCore Runtime / Gateway / Memory | active seconds / calls / events only |
+| Bedrock | tokens, only on narrated single-client calls |
+| SMUS Data Agent | per use, if you use it |
+| S3, DynamoDB on-demand, CloudWatch | small |
+
+`down` removes everything that can bill. The budget in 10-foundation
+alerts at 80% forecast and 100% actual if you set `budget_alert_emails`.
+
+## The paid-inference gate (two keys, unchanged)
+
+| Key | Where | Effect |
+|---|---|---|
+| `fdm_agentcore.yaml`: `llm.provider: bedrock` + dated `cost.paid_authorization` | git | `datainsights/config.py` refuses Bedrock on any profile that isn't `runtime.target: agentcore` |
+| `DATAINSIGHTS_PAID_AWS_AUTHORIZED=1` | set only on the Runtime by `modules/agent_runtime` | `agents/model_factory.get_model()` raises without it |
+
+The runtime can invoke one model, through one guardrail. Whole-book runs
+never call the LLM. The marketplace sets `enableBusinessNameGeneration:
+false`, and Gateway semantic search is off: both are AI features you
+turn on deliberately.
 
 ## Verified / assumed / not run
 
-**Verified here, 2026-10-23:**
-- `terraform validate` passes for bootstrap and all three stacks, against the downloaded provider schemas. Every resource and argument used exists in those versions.
-- `pytest tests/ -k "not live"` passes. That includes the whole-book parity test through the lake-shaped source, the paid-gate tests, the S3/DynamoDB backends with fakes, the upload allow-list, the Terraform env-var coverage check, and the lake-spec staleness check.
-- pyathena 4.2.1's real parameter formatter renders this repo's queries (named params, `DATE '…'` literals).
-- `requirements.txt` + `requirements-aws.txt` resolve together.
+**Verified here, 2026-11-29 (and again 2026-12-02 after the config pass-through and project-layout change):**
+- `terraform validate` passes and `fmt` is clean for bootstrap and all three stacks, at the lock-file provider versions.
+- `pytest tests/ -k "not live"` passes. It includes:
+  - the catalog compiler being current, generic, and refusing restricted subscriptions;
+  - marketplace publish, subscribe and teardown with every DataZone and Lake Formation request validated against the boto3 model, enums included;
+  - the platform order;
+  - the HCP API calls against a fake;
+  - `sql_guard` accept and reject cases;
+  - Gateway tool routing;
+  - the earlier whole-book lake parity and paid-gate tests.
 
-**Assumed, verify on first plan/apply:**
-- The SMUS V2 blueprint names `Tooling` and `DataLake` and their regional parameter keys (`S3Location`, `VpcId`, `Subnets`, `AZs`). A wrong blueprint name fails at **plan**.
-- The managed policy names the SMUS roles attach (`SageMakerStudioDomainExecutionRolePolicy`, …). A wrong name also fails at plan, because they're data-source lookups.
-- Glue version `5.1` being accepted in your region.
-- The DataZone API shapes in `smus_catalog.py`. The portal fallback above does the same thing.
-- Region support for AgentCore, SMUS and your model in the same region.
+**Assumed, watch on the first run:**
 
-**Not run:** anything against AWS or HCP Terraform; the container build
-(no Docker run here); the Glue job; Athena; Bedrock; AgentCore.
+| Assumption | Fallback if wrong |
+|---|---|
+| The SMUS V2 blueprint names (`Tooling`, `DataLake`) and their regional parameter keys | A wrong name fails at **plan** |
+| The project's Lakehouse **connection** carries the project role (`ListConnections` → `awsLocation.accessRole`) | The script falls back to the environment's provisioned resources |
+| The column business-metadata form type id `amazon.datazone.ColumnBusinessMetadataFormType` | Probed first and skipped if absent; asset-level terms still apply |
+| A data product can be published from assets the data source just published | The script publishes the assets first |
+| Destroying SMUS projects succeeds after the marketplace teardown; `skip_deletion_check` is set on the domain | — |
+| The Gateway passes the tool name as `context.client_context.custom["bedrockAgentCoreToolName"]` = `<target>___<tool>` | — |
+| HCP Terraform honours `auto-apply` on API-created runs of a VCS-driven workspace | — |
+| Glue 5.1 is available in your region | — |
+| HCP Terraform uploads the whole repository for a VCS workspace, so 10-foundation and 30-agents can read the generated JSON under `20-data-mesh/` | Set the workspaces' working directory as today and leave "trigger prefixes" off; a missing file fails at plan |
+
+**Not run:** anything against AWS, HCP Terraform or GitHub Actions; the Docker build; Glue; Athena; Bedrock; SMUS; AgentCore.
 
 **Known limits:**
-- Whole-book runs on AWS are always full, not incremental. The watermark lives in a per-session sqlite file (`datainsights/aws_backends.py` explains why).
-- The apply role is AdministratorAccess. Add a permissions boundary before this is more than a POC.
-- The agent is a service consumer granted by LF-tag in Terraform, not through an SMUS subscription. SMUS subscriptions are the human and consumer-project path.
+- Access is per project (SMUS subscriptions), not per user. The Gateway uses AWS_IAM auth. Per-user JWT auth (Identity Center or Cognito) is the next step in `docs/marketplace_target_architecture.md`.
+- The Gateway's Lambda gets its table grants from Terraform, mirroring the `nba-agents` subscriptions, not from the SMUS subscription itself.
+- The apply role is AdministratorAccess. Add a permissions boundary before this is more than a sandbox.
+- AWS runs are always full book runs (no watermark across sessions).
+
+## Evaluation lab on AWS (opt-in, NOT RUN)
+`enable_lab = true` in bootstrap adds the `lab_aws` module to the 30-agents stack: a lab S3 bucket, Glue/Athena tables, Lake Formation grants and one IAM role per persona (trusted only by the runtime role). The platform workflow input `run_lab` runs stages `lab-data` and `lab`; Bedrock is used only inside the AgentCore runtime under the existing two-key gate. Steps, teardown and unverified items: `docs/lab_aws.md`.

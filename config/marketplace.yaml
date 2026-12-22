@@ -1,0 +1,114 @@
+# The data marketplace: who publishes what, who subscribes to what, and
+# the business vocabulary. Compiled with the semantic layer below into
+# infra/terraform/stacks/20-data-mesh/catalog_spec.json by
+#   python -m datainsights.deploy.catalog_spec
+# (CI fails if that JSON is stale). Terraform builds the glossaries, metadata
+# forms and SMUS projects from the JSON; datainsights/deploy/marketplace.py
+# publishes the data products, enriches every asset and runs the
+# subscribe -> approve loop from it.
+#
+# To add a data product from a NEW schema:
+#   1. contract + binding: run the onboarding kit (onboarding/README.md),
+#      which proposes config/entities_<x>.yaml and config/bindings/<x>.yaml
+#   2. add the pair under `sources`, the domain under `domains`, and a
+#      product under `data_products`
+#   3. open a PR: CI regenerates the specs and runs terraform plan
+# No Python or Terraform edit is needed.
+
+version: 1
+
+# The semantic layer: one canonical model, any number of physical sources.
+semantic_model: config/semantic_model.yaml
+sources:
+  - contract: config/entities_fdm.yaml
+    binding: config/bindings/fdm.yaml
+
+# Governance (federated computational governance): this project owns the
+# shared glossaries and metadata form types every domain uses.
+governance_project: governance
+
+# SMUS PROJECT LAYOUT -- all of it comes from this file (Terraform creates the
+# projects; marketplace.py publishes into and subscribes from them):
+#   * PUBLISHER projects: each domain publishes from the project named by its
+#     `publisher_project` (default: the domain's own name, i.e. one publisher
+#     project per domain -- the data-mesh layout). Give several domains the
+#     same `publisher_project` to share one publisher project; give them all
+#     the same one for the minimal "one publisher + one subscriber" layout.
+#   * SUBSCRIBER projects: one per entry under `consumers`.
+#   * GOVERNANCE project (`governance_project`): owns the glossaries and the
+#     metadata form types. It may be a publisher project's name (then that
+#     project does both); it may not be a subscriber's.
+# Project names use [a-z0-9-]; underscores are turned into hyphens.
+#
+# Every domain also gets a lake bucket (10-foundation reads this file's
+# compiled JSON), a Glue database and an LF-tag value.
+
+domains:
+  kernel:
+    owner: Party & agreement data owner (synthetic)
+    description: Tier-1 FDM kernel -- parties, agreements, balances, financial events. Used by every consumer.
+    freshness: daily
+  lending:
+    owner: Lending data owner (synthetic)
+    description: Tier-3 lending extension -- mortgages and collateral.
+    freshness: daily
+  market_events:
+    owner: Market intelligence (synthetic)
+    description: Exogenous events (simulated public tender awards) matched to clients only on confirmed exposure.
+    freshness: on arrival
+    # not part of the FDM contract: declared here so it is catalogued like the rest
+    assets:
+      tender_events:
+        description: One row per exogenous event the exposure qualifier can match to clients.
+        grain: one row per event
+        primary_key: [event_id]
+        bitemporal: false
+
+# Columns no general subscriber may see (CLAUDE.md / entities_fdm.yaml boundary_note).
+# They are flagged in every asset's contract form and README, and the product
+# that contains them is subscribable only by the consumers listed in `allowed`.
+restricted:
+  - column: PARTY.HIGH_RSK_CUST_IND
+    reason: Suppression-only flag. Never ranked on, correlated or surfaced in text.
+    allowed: [nba-agents]
+
+data_products:
+  party-and-accounts:
+    domain: kernel
+    description: Clients, their accounts and facilities, daily balances and transactions. Bi-temporal; query *_current or with an as-of predicate.
+    terms: [Party, Account, BalanceObservation, Transaction]
+  lending-and-collateral:
+    domain: lending
+    description: Mortgage terms and collateral valuations over time.
+    terms: [CollateralValuation, Account]
+  market-events:
+    domain: market_events
+    description: Simulated public tender awards, by country and sector.
+    terms: []
+
+# Consumers are SMUS projects that subscribe. auto_approve simulates the
+# producer saying yes, so the publish -> subscribe -> grant loop runs end to
+# end with no clicks; set false to approve by hand in the portal.
+consumers:
+  nba-agents:
+    description: CONSUMER -- the NBA agents on AgentCore. Explore here what the agents read.
+    subscribes: [party-and-accounts, lending-and-collateral, market-events]
+  rm-analytics:
+    description: CONSUMER -- analysts and RMs exploring lending and events (a second, narrower subscriber).
+    subscribes: [lending-and-collateral, market-events]
+auto_approve: true
+
+# The subscriber project whose subscriptions the AgentCore Gateway's tools
+# mirror (Lake Formation grants for the marketplace-tools Lambda).
+agent_consumer: nba-agents
+
+# Business definitions for the canonical concepts (config/semantic_model.yaml).
+# The glossary term per concept is generated; the words come from here.
+concept_definitions:
+  Party: A client of the bank -- an organisation or individual -- with its segment, sector, country and relationship manager.
+  Account: An agreement held by a party -- deposit, facility or mortgage -- with its limit and key dates.
+  BalanceObservation: The ledger balance of one account on one day.
+  Transaction: One posted financial event on an account -- amount, direction and currency.
+  RiskGradeVersion: The internal risk grade of a party over time (one row per effective-dated version).
+  PartyMetricVersion: A dated metric about a party (not available in the FDM source yet).
+  CollateralValuation: The value of one collateral item securing an account, over time.

@@ -282,7 +282,8 @@ def test_terraform_sets_every_variable_the_agentcore_profile_needs():
                PAID_AWS_KEY}
     with open(os.path.join(REPO_ROOT, "infra", "terraform", "modules", "agent_runtime", "main.tf")) as f:
         tf = f.read()
-    env_block = tf[tf.index("environment_variables = {"):]
-    env_block = env_block[:env_block.index("\n  }")]
+    # environment_variables = merge(var.extra_environment, { ... }): the literal block is what must cover the profile
+    env_block = tf[tf.index("environment_variables = merge(var.extra_environment, {"):]
+    env_block = env_block[:env_block.index("\n  })")]
     set_by_tf = set(re.findall(r"^\s*([A-Z0-9_]+)\s*=", env_block, re.M))
     assert needed <= set_by_tf, f"not set by Terraform: {sorted(needed - set_by_tf)}"

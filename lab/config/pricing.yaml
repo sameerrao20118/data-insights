@@ -1,0 +1,19 @@
+# Dated, configurable prices. Every figure carries its provenance; a missing price means
+# the cost is reported as UNAVAILABLE, never guessed.
+as_of: "2026-12-19"
+local:
+  # Ollama has no invoice. Energy is an ESTIMATE: watts x seconds, both configured here.
+  assumed_watts_under_load: 35          # ESTIMATE for an Apple-silicon laptop under inference; measure with powermetrics to replace
+  energy_eur_per_kwh: 0.30              # ESTIMATE
+  hardware_note: "no depreciation included"
+bedrock:
+  # Fill from the official Bedrock pricing page for YOUR model and region, and set verified: true.
+  # Left null on purpose: not verified in this repository.
+  verified: false
+  models: {}
+  # example shape:
+  #   <model id>: {input_per_1k_usd: 0.0, output_per_1k_usd: 0.0, cached_input_per_1k_usd: 0.0, source_url: "...", retrieved: "YYYY-MM-DD"}
+aws_infra:
+  verified: false
+  athena_usd_per_tb_scanned: null
+  note: "Athena/Glue/S3/Lambda costs are read from Cost Explorer after a run, not computed here."

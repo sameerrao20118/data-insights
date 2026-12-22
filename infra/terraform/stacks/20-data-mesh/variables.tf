@@ -38,3 +38,15 @@ variable "smus_identity_center_enabled" {
   type    = bool
   default = false
 }
+
+variable "platform_role_arn" {
+  type        = string
+  default     = ""
+  description = "The GitHub Actions platform role (bootstrap output). Made owner of every SMUS project so the marketplace step can publish and approve."
+}
+
+variable "ephemeral" {
+  type        = bool
+  default     = true
+  description = "Sandbox: destroy removes the SMUS domain and buckets even when they hold content. false for anything you want to keep."
+}

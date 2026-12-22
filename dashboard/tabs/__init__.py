@@ -8,7 +8,7 @@ point was a guess. Grouping is presentation only: PAGES stays the single
 dispatch table, so nothing about page rendering or the suite's
 parametrization changes."""
 
-from dashboard.tabs import (aws, digests, discover, explore, how_it_works, ml, onboard, overview,
+from dashboard.tabs import (aws, digests, discover, explore, how_it_works, lab, ml, onboard, overview,
                             proofs, status, technique)
 
 PAGES = {
@@ -22,6 +22,7 @@ PAGES = {
     "Technique reference": technique.render,
     "Verification proofs": proofs.render,
     "AWS target architecture": aws.render,
+    "Evaluation lab": lab.render,
     "Status": status.render,
 }
 
@@ -37,5 +38,5 @@ PAGE_GROUPS = [
     ("Work", ["Explore a source", "Discover signals", "Digests"]),
     ("Set up", ["Onboard a source", "ML opportunities"]),
     ("Understand", ["Overview", "How it works", "Technique reference"]),
-    ("Evidence", ["Verification proofs", "AWS target architecture", "Status"]),
+    ("Evidence", ["Verification proofs", "AWS target architecture", "Evaluation lab", "Status"]),
 ]

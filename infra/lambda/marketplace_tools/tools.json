@@ -1,0 +1,110 @@
+[
+  {
+    "name": "search_data_products",
+    "description": "Search the data marketplace (SageMaker Unified Studio) for published data products and assets by business words.",
+    "properties": {
+      "query": {
+        "type": "string",
+        "description": "Business words, e.g. 'collateral value' or 'client balances'.",
+        "required": true
+      }
+    }
+  },
+  {
+    "name": "describe_data_product",
+    "description": "Describe a data product or one of its tables: README, owner, grain, key, as-of rule, how it joins to other tables (including across domains), and column meanings.",
+    "properties": {
+      "name": {
+        "type": "string",
+        "description": "A data product name (e.g. party-and-accounts) or a table name (e.g. party).",
+        "required": true
+      }
+    }
+  },
+  {
+    "name": "explain_term",
+    "description": "Explain a business glossary term and list the tables that carry it.",
+    "properties": {
+      "term": {
+        "type": "string",
+        "description": "A glossary term, e.g. Party, Account, Financing Need.",
+        "required": true
+      }
+    }
+  },
+  {
+    "name": "query_data_product",
+    "description": "Run ONE read-only SQL SELECT on the marketplace tables (Athena). Write every table as database.table, join only on documented relationships, and apply the as-of rule to bi-temporal tables. At most 100 rows.",
+    "properties": {
+      "sql": {
+        "type": "string",
+        "description": "A single SELECT statement.",
+        "required": true
+      }
+    }
+  },
+  {
+    "name": "get_nba_recommendations",
+    "description": "The NBA agents' latest ranked next-best-action worklist, optionally for one relationship manager.",
+    "properties": {
+      "rm_id": {
+        "type": "string",
+        "description": "Relationship manager id, e.g. RM007. Empty = all.",
+        "required": false
+      },
+      "top": {
+        "type": "integer",
+        "description": "How many rows (1-50).",
+        "required": false
+      }
+    }
+  },
+  {
+    "name": "search_context",
+    "description": "Search the AWS Context layer (business-described tables and columns from the Glue Data Catalog) by keyword or meaning. Use it to find which tables and columns answer a question.",
+    "properties": {
+      "query": {
+        "type": "string",
+        "description": "What to look for, in business terms",
+        "required": true
+      },
+      "max_results": {
+        "type": "integer",
+        "description": "Maximum hits (default 10, max 25)",
+        "required": false
+      }
+    }
+  },
+  {
+    "name": "traverse_context",
+    "description": "Walk the relationships around a node returned by search_context (e.g. a table's columns and neighbours).",
+    "properties": {
+      "node_id": {
+        "type": "string",
+        "description": "nodeId from a search_context result",
+        "required": true
+      },
+      "direction": {
+        "type": "string",
+        "description": "INCOMING, OUTGOING or BOTH (default BOTH)",
+        "required": false
+      },
+      "max_depth": {
+        "type": "integer",
+        "description": "1-3 (default 1)",
+        "required": false
+      }
+    }
+  },
+  {
+    "name": "execute_sql",
+    "description": "Run one read-only SELECT through AWS Context on tables written as database.table. Guarded: allowed databases only, restricted columns refused, LIMIT enforced.",
+    "properties": {
+      "sql": {
+        "type": "string",
+        "description": "A single SELECT",
+        "required": true
+      }
+    }
+  }
+]

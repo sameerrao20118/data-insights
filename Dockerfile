@@ -29,6 +29,9 @@ COPY datainsights/ datainsights/
 COPY external_events/*.py external_events/
 COPY config/ config/
 COPY prompts/ prompts/
+COPY lab/ lab/
+# the lab reuses the Gateway's SQL guard (one guard, one set of rules)
+COPY infra/lambda/marketplace_tools/sql_guard.py infra/lambda/marketplace_tools/sql_guard.py
 
 RUN useradd --uid 10001 --no-create-home agent && mkdir -p /tmp/datainsights && chown agent /tmp/datainsights
 USER agent

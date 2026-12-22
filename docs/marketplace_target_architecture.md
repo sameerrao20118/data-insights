@@ -1,6 +1,15 @@
 # Target architecture — governed data marketplace + natural-language access + NBA agents on AWS
 
-Status: **DESIGN, NOT BUILT.** Written 2026-11-24 for the project owner.
+Status: **DESIGN; part of it BUILT (not run) on 2026-11-29.** Written
+2026-11-24 for the project owner. Built since, offline-tested only: the
+semantic-layer → catalog compiler (`catalog_spec.py`, from
+`config/marketplace.yaml` rather than the `domains/*.yaml` proposed in
+§3.4), the marketplace script (`marketplace.py`, which replaced the
+`catalog_sync.py` step of §7), the one-click `platform` workflow, and
+AgentCore Gateway + Memory in 30-agents (form types and glossaries live in
+20-data-mesh, not a separate `25-catalog` stack). Not built: canonical
+views (§3.1), per-user identity (§4), the concierge agent (§5.1), the
+extra runtimes (§6), AWS Context. Runbook: `docs/aws_deployment.md`.
 Nothing here has been applied, deployed or queried on AWS. It builds on
 `docs/aws_deployment.md`, which is also not run yet.
 
@@ -142,8 +151,10 @@ well as the form, or the Data Agent won't use them.
    - bucket, Glue DB and job, DQ, SMUS project and domain unit;
    - the catalog content and the canonical views.
 
-`10-foundation`'s `data_domains` list and the `entities_fdm.yaml` `domain:`
-tags become derived from `domains/`, so there is one list, not three.
+Partly done (2026-12-02): `10-foundation` now derives its domain list from
+`catalog_spec.json` (marketplace.yaml) and `lake_tables.json` (the contract
+`domain:` tags), so there is no third hand-kept list. The two sources still
+merge into one `domains/` folder in this target design.
 
 ## 4. Identity (per user)
 
@@ -256,7 +267,7 @@ platform-up
 
 **Deliberately human:** subscription approval. There's an `auto_approve_subscriptions` flag for demos, off by default.
 
-### 7.1 Terraform coverage (checked against aws 6.70.0 / awscc 1.107.0 schemas, 2026-11-24)
+### 7.1 Terraform coverage (checked against aws 6.70.0 / awscc 1.107.0 schemas, 2026-11-24; built roots validate on aws 6.74.0 / awscc 1.111.0)
 
 | Need | Resource | Status |
 |---|---|---|

@@ -1,0 +1,7 @@
+# Installed AFTER requirements-aws.txt by the platform workflow's agents job, only for
+# the `context` stage: boto3 >= 1.44.23 has Glue PutCatalogDiscovery (auto-discovery
+# opt-in) and the `context` client natively. Older boto3 still works (datainsights/
+# deploy/context_client.py vendors the service model) but cannot opt Glue discovery in --
+# context_ctl then prints the one console step instead. Dry-run checked against
+# requirements-aws.txt (bedrock-agentcore 1.23.0 accepts it) on 2026-12-13.
+boto3==1.44.23

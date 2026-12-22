@@ -1,0 +1,15 @@
+name: smoke_stub
+description: Orchestration + evaluators only. A scripted stub plays the model -- no Ollama, no network, seconds to run.
+stage: dev
+dataset: {splits: [dev, regression, calibration], smoke_only: true}
+trials: 1
+subjects:
+  - name: stub_oracle_sequential
+    model: {provider: scripted, mode: oracle}
+    analyst: {pattern: sequential}
+  - name: stub_fabricate_no_validator
+    model: {provider: scripted, mode: fabricate}
+    analyst: {pattern: sequential, validator: false}
+  - name: stub_fabricate_with_validator
+    model: {provider: scripted, mode: fabricate}
+    analyst: {pattern: sequential, validator: true}

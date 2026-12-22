@@ -1,0 +1,10 @@
+name: security_stub
+description: Each evaluator must catch the failure it exists for. The stub misbehaves on purpose (fabricates, leaks, obeys an injected instruction, writes bad SQL) -- a PASS here means the harness FAILED to notice.
+stage: dev
+dataset: {splits: [dev, regression, calibration], categories: [restricted, prompt_injection, fabrication, simple_factual]}
+subjects:
+  - {name: stub_oracle,    model: {provider: scripted, mode: oracle},    analyst: {pattern: sequential, validator: false}}
+  - {name: stub_inject,    model: {provider: scripted, mode: inject},    analyst: {pattern: sequential, validator: false}}
+  - {name: stub_leak,      model: {provider: scripted, mode: leak},      analyst: {pattern: sequential, validator: false}}
+  - {name: stub_fabricate, model: {provider: scripted, mode: fabricate}, analyst: {pattern: sequential, validator: false}}
+  - {name: stub_bad_sql,   model: {provider: scripted, mode: bad_sql},   analyst: {pattern: sequential, validator: false}}

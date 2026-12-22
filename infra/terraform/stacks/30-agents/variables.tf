@@ -43,3 +43,32 @@ variable "agent_image_tag" {
     error_message = "Pin an immutable tag (the git sha the workflow pushed), never latest."
   }
 }
+
+variable "ephemeral" {
+  type        = bool
+  default     = true
+  description = "Sandbox: destroy deletes the insights bucket even when it holds runs."
+}
+
+variable "consumer_project" {
+  type        = string
+  default     = ""
+  description = "Override for the marketplace consumer whose subscriptions the Gateway tools may read. Empty = `agent_consumer` in config/marketplace.yaml."
+}
+
+variable "gateway_semantic_tool_search" {
+  type    = bool
+  default = false
+}
+
+variable "enable_aws_context" {
+  type        = bool
+  default     = false
+  description = "Opt in to the AWS Context layer: its IAM roles/permissions here, its connection + agent context via the platform `context` stage. Off by default (CLAUDE.md: AWS-native AI is opt-in)."
+}
+
+variable "enable_lab" {
+  type        = bool
+  default     = false
+  description = "Opt in to the evaluation lab's AWS data layer (S3 + Glue + Lake Formation + one IAM role per persona). Off by default. See docs/lab_aws.md."
+}

@@ -1,0 +1,9 @@
+name: aws_bedrock
+description: AWS run -- the SAME cases and evaluators, Bedrock as the model, Athena as the data layer under per-persona IAM roles. Runs INSIDE AgentCore only (the two-key Bedrock gate). NOT RUN until you apply infra and invoke it (docs/lab_aws.md).
+stage: dev
+environment: aws
+dataset: {splits: [dev, regression], smoke_only: false}
+trials: 1
+subjects:
+  - {name: bedrock_sequential, model: {provider: bedrock, model: "$env:DATAINSIGHTS_BEDROCK_MODEL_ID"}, analyst: {pattern: sequential}}
+  - {name: bedrock_critic,     model: {provider: bedrock, model: "$env:DATAINSIGHTS_BEDROCK_MODEL_ID"}, analyst: {pattern: critic}}

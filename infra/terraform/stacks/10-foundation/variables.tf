@@ -17,10 +17,10 @@ variable "environment" {
   }
 }
 
-variable "data_domains" {
+variable "extra_data_domains" {
   type        = list(string)
-  default     = ["kernel", "lending", "market_events"]
-  description = "Data-mesh domains: every contract `domain:` in config/entities_fdm.yaml, plus market_events (the exogenous event feed). One lake bucket and one LF-tag value each."
+  default     = []
+  description = "Lake buckets for domains not (yet) in config/marketplace.yaml or the contracts. Normally empty: the domain list is derived from catalog_spec.json + lake_tables.json."
 }
 
 variable "vpc_cidr" {
@@ -35,8 +35,8 @@ variable "az_count" {
 
 variable "enable_nat_gateway" {
   type        = bool
-  default     = true
-  description = "SMUS spaces/notebooks need outbound internet. ~USD 33/month while it exists."
+  default     = false
+  description = "SMUS notebook spaces need outbound internet (~USD 33/month while it exists). Off = lowest cost: the agents, the portal and the catalog do not need it (Query Editor without it is assumed, not verified)."
 }
 
 variable "lake_admin_arns" {
@@ -45,21 +45,16 @@ variable "lake_admin_arns" {
   description = "IAM role/user ARNs that administer Lake Formation besides the HCP Terraform apply role -- put your own console role here or you will not see table data in the console."
 }
 
-variable "github_repository" {
+variable "platform_role_arn" {
   type        = string
   default     = ""
-  description = "owner/repo allowed to push the agent image via GitHub OIDC. Empty = no CI role."
+  description = "The GitHub Actions platform role (bootstrap output): made a Lake Formation admin for the marketplace step."
 }
 
-variable "github_branch" {
-  type    = string
-  default = "main"
-}
-
-variable "create_github_oidc_provider" {
+variable "ephemeral" {
   type        = bool
   default     = true
-  description = "false if the account already has token.actions.githubusercontent.com (one per account)."
+  description = "Sandbox: destroy deletes buckets and the image registry even when they hold objects. false for anything you want to keep."
 }
 
 variable "monthly_budget_usd" {

@@ -1,0 +1,777 @@
+{
+  "agent_consumer": "nba-agents",
+  "assets": {
+    "kernel.agreement": {
+      "columns": {
+        "agrmnt_close_dt": {
+          "description": "date; null = no scheduled close/maturity; means: Account.close_date",
+          "restricted": false,
+          "terms": [
+            "Account"
+          ]
+        },
+        "agrmnt_id": {
+          "description": "string, required; means: Account.account_id",
+          "restricted": false,
+          "terms": [
+            "Account"
+          ]
+        },
+        "agrmnt_open_dt": {
+          "description": "date, required",
+          "restricted": false,
+          "terms": []
+        },
+        "agrmnt_orig_lim": {
+          "description": "decimal; credit limit; null for AGRMNT_TYP_CD=DEP; means: Account.original_limit, CollateralValuation.original_limit",
+          "restricted": false,
+          "terms": [
+            "Account",
+            "CollateralValuation"
+          ]
+        },
+        "agrmnt_purp_cd": {
+          "description": "string, required",
+          "restricted": false,
+          "terms": []
+        },
+        "agrmnt_sbtyp_cd": {
+          "description": "string, required",
+          "restricted": false,
+          "terms": []
+        },
+        "agrmnt_typ_cd": {
+          "description": "string, required; DEP=deposit/current account, LON/ODR/TRF=credit facility, MTG=mortgage; means: Account.product_class, Account.product_code",
+          "restricted": false,
+          "terms": [
+            "Account"
+          ]
+        },
+        "effective_end_dt": {
+          "description": "date; means: Account.valid_to",
+          "restricted": false,
+          "terms": [
+            "Account"
+          ]
+        },
+        "effective_start_dt": {
+          "description": "date, required; means: Account.valid_from",
+          "restricted": false,
+          "terms": [
+            "Account"
+          ]
+        }
+      },
+      "contract": {
+        "asOfRule": "valid at date D: effective_start_dt <= D AND (effective_end_dt IS NULL OR effective_end_dt > D)",
+        "bitemporal": "yes",
+        "contractRef": "config/entities_fdm.yaml",
+        "domain": "kernel",
+        "freshness": "daily",
+        "grain": "one row per facility/account per effective-dated version",
+        "owner": "Party & agreement data owner (synthetic)",
+        "primaryKey": "agrmnt_id, effective_start_dt",
+        "provenance": "contracted columns",
+        "restrictedColumns": ""
+      },
+      "description": "one row per facility/account per effective-dated version",
+      "domain": "kernel",
+      "entity": "AGREEMENT",
+      "readme": "## agreement (kernel)\n\none row per facility/account per effective-dated version\n\n**Owner:** Party & agreement data owner (synthetic)  **Freshness:** daily\n\n**Grain:** one row per facility/account per effective-dated version  **Key:** agrmnt_id, effective_start_dt\n\n**As-of:** valid at date D: effective_start_dt <= D AND (effective_end_dt IS NULL OR effective_end_dt > D)\n\n**Business concepts:** Account, CollateralValuation\n\n**Joins to:**\n- agreement.agrmnt_id = agreement_collateral_item.agrmnt_id (CollateralValuation joins AGREEMENT on AGRMNT_ID; CollateralValuation.account_id references Account)\n- agreement.agrmnt_id = agreement_daily_balance.agrmnt_id (BalanceObservation.account_id references Account)\n- agreement.agrmnt_id = event_financial.agrmnt_id_trn_acct (Transaction.account_id references Account)\n- agreement.agrmnt_id = mortgage_agreement.agrmnt_id (Account joins MORTGAGE_AGREEMENT on AGRMNT_ID)\n- agreement.agrmnt_id = party_agreement.agrmnt_id (Account joins PARTY_AGREEMENT on AGRMNT_ID)\n\n_Generated from config/entities_fdm.yaml by datainsights/deploy/catalog_spec.py. Synthetic data._",
+      "relationships": {
+        "joinGuidance": "Join only on the relationships listed. Cross-domain: kernel<->lending. Bi-temporal: apply the as-of rule to every versioned side of a join.",
+        "relationships": "agreement.agrmnt_id = agreement_collateral_item.agrmnt_id (CollateralValuation joins AGREEMENT on AGRMNT_ID; CollateralValuation.account_id references Account)\nagreement.agrmnt_id = agreement_daily_balance.agrmnt_id (BalanceObservation.account_id references Account)\nagreement.agrmnt_id = event_financial.agrmnt_id_trn_acct (Transaction.account_id references Account)\nagreement.agrmnt_id = mortgage_agreement.agrmnt_id (Account joins MORTGAGE_AGREEMENT on AGRMNT_ID)\nagreement.agrmnt_id = party_agreement.agrmnt_id (Account joins PARTY_AGREEMENT on AGRMNT_ID)"
+      },
+      "table": "agreement",
+      "terms": [
+        "Account",
+        "CollateralValuation"
+      ]
+    },
+    "kernel.agreement_daily_balance": {
+      "columns": {
+        "agrmnt_bal_cury_cd": {
+          "description": "string, required",
+          "restricted": false,
+          "terms": []
+        },
+        "agrmnt_dly_bal_strt_dttm": {
+          "description": "date, required; means: BalanceObservation.observed_at",
+          "restricted": false,
+          "terms": [
+            "BalanceObservation"
+          ]
+        },
+        "agrmnt_id": {
+          "description": "string, required; means: BalanceObservation.account_id",
+          "restricted": false,
+          "terms": [
+            "BalanceObservation"
+          ]
+        },
+        "agrmnt_ldgr_bal_amt": {
+          "description": "decimal, required; for DEP: cash balance; for credit facilities: amount drawn; means: BalanceObservation.balance",
+          "restricted": false,
+          "terms": [
+            "BalanceObservation"
+          ]
+        }
+      },
+      "contract": {
+        "asOfRule": "not versioned",
+        "bitemporal": "no",
+        "contractRef": "config/entities_fdm.yaml",
+        "domain": "kernel",
+        "freshness": "daily",
+        "grain": "one row per agreement per calendar day",
+        "owner": "Party & agreement data owner (synthetic)",
+        "primaryKey": "agrmnt_id, agrmnt_dly_bal_strt_dttm",
+        "provenance": "contracted columns",
+        "restrictedColumns": ""
+      },
+      "description": "one row per agreement per calendar day",
+      "domain": "kernel",
+      "entity": "AGREEMENT_DAILY_BALANCE",
+      "readme": "## agreement_daily_balance (kernel)\n\none row per agreement per calendar day\n\n**Owner:** Party & agreement data owner (synthetic)  **Freshness:** daily\n\n**Grain:** one row per agreement per calendar day  **Key:** agrmnt_id, agrmnt_dly_bal_strt_dttm\n\n**As-of:** not versioned\n\n**Business concepts:** BalanceObservation\n\n**Joins to:**\n- agreement.agrmnt_id = agreement_daily_balance.agrmnt_id (BalanceObservation.account_id references Account)\n\n_Generated from config/entities_fdm.yaml by datainsights/deploy/catalog_spec.py. Synthetic data._",
+      "relationships": {
+        "joinGuidance": "Join only on the relationships listed. ",
+        "relationships": "agreement.agrmnt_id = agreement_daily_balance.agrmnt_id (BalanceObservation.account_id references Account)"
+      },
+      "table": "agreement_daily_balance",
+      "terms": [
+        "BalanceObservation"
+      ]
+    },
+    "kernel.event_financial": {
+      "columns": {
+        "agrmnt_id_trn_acct": {
+          "description": "string, required; means: Transaction.account_id",
+          "restricted": false,
+          "terms": [
+            "Transaction"
+          ]
+        },
+        "evnt_id": {
+          "description": "string, required; means: Transaction.transaction_id",
+          "restricted": false,
+          "terms": [
+            "Transaction"
+          ]
+        },
+        "fin_evnt_amt": {
+          "description": "decimal, required; means: Transaction.amount",
+          "restricted": false,
+          "terms": [
+            "Transaction"
+          ]
+        },
+        "fin_evnt_cury_cd": {
+          "description": "string, required; means: Transaction.currency",
+          "restricted": false,
+          "terms": [
+            "Transaction"
+          ]
+        },
+        "fin_evnt_pstd_dt": {
+          "description": "date, required; means: Transaction.posted_at",
+          "restricted": false,
+          "terms": [
+            "Transaction"
+          ]
+        },
+        "fin_evnt_sbtyp_cd": {
+          "description": "string, required; values: CRD, DBT; means: Transaction.direction",
+          "restricted": false,
+          "terms": [
+            "Transaction"
+          ]
+        },
+        "fin_evnt_typ_id": {
+          "description": "string, required",
+          "restricted": false,
+          "terms": []
+        }
+      },
+      "contract": {
+        "asOfRule": "not versioned",
+        "bitemporal": "no",
+        "contractRef": "config/entities_fdm.yaml",
+        "domain": "kernel",
+        "freshness": "daily",
+        "grain": "one row per posted financial transaction",
+        "owner": "Party & agreement data owner (synthetic)",
+        "primaryKey": "evnt_id",
+        "provenance": "contracted columns",
+        "restrictedColumns": ""
+      },
+      "description": "one row per posted financial transaction",
+      "domain": "kernel",
+      "entity": "EVENT_FINANCIAL",
+      "readme": "## event_financial (kernel)\n\none row per posted financial transaction\n\n**Owner:** Party & agreement data owner (synthetic)  **Freshness:** daily\n\n**Grain:** one row per posted financial transaction  **Key:** evnt_id\n\n**As-of:** not versioned\n\n**Business concepts:** Transaction\n\n**Joins to:**\n- agreement.agrmnt_id = event_financial.agrmnt_id_trn_acct (Transaction.account_id references Account)\n\n_Generated from config/entities_fdm.yaml by datainsights/deploy/catalog_spec.py. Synthetic data._",
+      "relationships": {
+        "joinGuidance": "Join only on the relationships listed. ",
+        "relationships": "agreement.agrmnt_id = event_financial.agrmnt_id_trn_acct (Transaction.account_id references Account)"
+      },
+      "table": "event_financial",
+      "terms": [
+        "Transaction"
+      ]
+    },
+    "kernel.party": {
+      "columns": {
+        "effective_end_dt": {
+          "description": "date; null = current version; means: Party.valid_to, RiskGradeVersion.valid_to",
+          "restricted": false,
+          "terms": [
+            "Party",
+            "RiskGradeVersion"
+          ]
+        },
+        "effective_start_dt": {
+          "description": "date, required; means: Party.valid_from, RiskGradeVersion.valid_from",
+          "restricted": false,
+          "terms": [
+            "Party",
+            "RiskGradeVersion"
+          ]
+        },
+        "high_rsk_cust_ind": {
+          "description": "string, required; values: Y, N; means: Party.high_risk_flag; RESTRICTED: Suppression-only flag. Never ranked on, correlated or surfaced in text.",
+          "restricted": true,
+          "terms": [
+            "Party"
+          ]
+        },
+        "prty_id": {
+          "description": "string, required; means: Party.party_id, RiskGradeVersion.party_id",
+          "restricted": false,
+          "terms": [
+            "Party",
+            "RiskGradeVersion"
+          ]
+        },
+        "prty_sbtyp_cd": {
+          "description": "string, required",
+          "restricted": false,
+          "terms": []
+        },
+        "prty_sgmnt_cd": {
+          "description": "string, required; values: SME, MID, LRGE, INST; means: Party.segment",
+          "restricted": false,
+          "terms": [
+            "Party"
+          ]
+        },
+        "prty_typ_cd": {
+          "description": "string, required; values: ORG, IND",
+          "restricted": false,
+          "terms": []
+        },
+        "rltnshp_mgr_id": {
+          "description": "string, required; means: Party.relationship_manager_id",
+          "restricted": false,
+          "terms": [
+            "Party"
+          ]
+        },
+        "rsk_grd_cd": {
+          "description": "string, required; means: RiskGradeVersion.grade_code",
+          "restricted": false,
+          "terms": [
+            "RiskGradeVersion"
+          ]
+        },
+        "rsk_grd_dt": {
+          "description": "date, required",
+          "restricted": false,
+          "terms": []
+        },
+        "rsk_grd_val": {
+          "description": "int, required; 1 (best) .. 10 (worst); means: RiskGradeVersion.grade_value",
+          "restricted": false,
+          "terms": [
+            "RiskGradeVersion"
+          ]
+        }
+      },
+      "contract": {
+        "asOfRule": "valid at date D: effective_start_dt <= D AND (effective_end_dt IS NULL OR effective_end_dt > D)",
+        "bitemporal": "yes",
+        "contractRef": "config/entities_fdm.yaml",
+        "domain": "kernel",
+        "freshness": "daily",
+        "grain": "one row per party per effective-dated version (bi-temporal Type 2 SCD)",
+        "owner": "Party & agreement data owner (synthetic)",
+        "primaryKey": "prty_id, effective_start_dt",
+        "provenance": "contracted columns",
+        "restrictedColumns": "high_rsk_cust_ind"
+      },
+      "description": "one row per party per effective-dated version (bi-temporal Type 2 SCD)",
+      "domain": "kernel",
+      "entity": "PARTY",
+      "readme": "## party (kernel)\n\none row per party per effective-dated version (bi-temporal Type 2 SCD)\n\n**Owner:** Party & agreement data owner (synthetic)  **Freshness:** daily\n\n**Grain:** one row per party per effective-dated version (bi-temporal Type 2 SCD)  **Key:** prty_id, effective_start_dt\n\n**As-of:** valid at date D: effective_start_dt <= D AND (effective_end_dt IS NULL OR effective_end_dt > D)\n\n**Business concepts:** Party, RiskGradeVersion\n\n**Joins to:**\n- party.prty_id = party_agreement.prty_id (Account.party_id references Party)\n- party.prty_id = party_demographic.prty_id (Party joins PARTY_DEMOGRAPHIC on PRTY_ID)\n- party.prty_id = party_locator.prty_id (Party joins PARTY_LOCATOR on PRTY_ID)\n\n**Restricted columns:** high_rsk_cust_ind -- suppression only; never select, rank or display.\n\n_Generated from config/entities_fdm.yaml by datainsights/deploy/catalog_spec.py. Synthetic data._",
+      "relationships": {
+        "joinGuidance": "Join only on the relationships listed. Bi-temporal: apply the as-of rule to every versioned side of a join.",
+        "relationships": "party.prty_id = party_agreement.prty_id (Account.party_id references Party)\nparty.prty_id = party_demographic.prty_id (Party joins PARTY_DEMOGRAPHIC on PRTY_ID)\nparty.prty_id = party_locator.prty_id (Party joins PARTY_LOCATOR on PRTY_ID)"
+      },
+      "table": "party",
+      "terms": [
+        "Party",
+        "RiskGradeVersion"
+      ]
+    },
+    "kernel.party_agreement": {
+      "columns": {
+        "agrmnt_id": {
+          "description": "string, required",
+          "restricted": false,
+          "terms": []
+        },
+        "prty_agrmnt_role_cd": {
+          "description": "string, required",
+          "restricted": false,
+          "terms": []
+        },
+        "prty_id": {
+          "description": "string, required; means: Account.party_id",
+          "restricted": false,
+          "terms": [
+            "Account"
+          ]
+        }
+      },
+      "contract": {
+        "asOfRule": "not versioned",
+        "bitemporal": "no",
+        "contractRef": "config/entities_fdm.yaml",
+        "domain": "kernel",
+        "freshness": "daily",
+        "grain": "one row per party-to-facility relationship",
+        "owner": "Party & agreement data owner (synthetic)",
+        "primaryKey": "prty_id, agrmnt_id",
+        "provenance": "contracted columns",
+        "restrictedColumns": ""
+      },
+      "description": "one row per party-to-facility relationship",
+      "domain": "kernel",
+      "entity": "PARTY_AGREEMENT",
+      "readme": "## party_agreement (kernel)\n\none row per party-to-facility relationship\n\n**Owner:** Party & agreement data owner (synthetic)  **Freshness:** daily\n\n**Grain:** one row per party-to-facility relationship  **Key:** prty_id, agrmnt_id\n\n**As-of:** not versioned\n\n**Business concepts:** Account\n\n**Joins to:**\n- agreement.agrmnt_id = party_agreement.agrmnt_id (Account joins PARTY_AGREEMENT on AGRMNT_ID)\n- party.prty_id = party_agreement.prty_id (Account.party_id references Party)\n\n_Generated from config/entities_fdm.yaml by datainsights/deploy/catalog_spec.py. Synthetic data._",
+      "relationships": {
+        "joinGuidance": "Join only on the relationships listed. ",
+        "relationships": "agreement.agrmnt_id = party_agreement.agrmnt_id (Account joins PARTY_AGREEMENT on AGRMNT_ID)\nparty.prty_id = party_agreement.prty_id (Account.party_id references Party)"
+      },
+      "table": "party_agreement",
+      "terms": [
+        "Account"
+      ]
+    },
+    "kernel.party_demographic": {
+      "columns": {
+        "nace_code": {
+          "description": "string, required; 4-digit NACE Rev.2",
+          "restricted": false,
+          "terms": []
+        },
+        "nace_section_cd": {
+          "description": "string, required; single letter, Eurostat NACE Rev.2; means: Party.sector_code",
+          "restricted": false,
+          "terms": [
+            "Party"
+          ]
+        },
+        "prty_id": {
+          "description": "string, required",
+          "restricted": false,
+          "terms": []
+        },
+        "sector_nm": {
+          "description": "string, required; means: Party.sector_name",
+          "restricted": false,
+          "terms": [
+            "Party"
+          ]
+        }
+      },
+      "contract": {
+        "asOfRule": "not versioned",
+        "bitemporal": "no",
+        "contractRef": "config/entities_fdm.yaml",
+        "domain": "kernel",
+        "freshness": "daily",
+        "grain": "one row per party (current state only -- sector rarely changes)",
+        "owner": "Party & agreement data owner (synthetic)",
+        "primaryKey": "prty_id",
+        "provenance": "invented table shape (synthetic)",
+        "restrictedColumns": ""
+      },
+      "description": "one row per party (current state only -- sector rarely changes)",
+      "domain": "kernel",
+      "entity": "PARTY_DEMOGRAPHIC",
+      "readme": "## party_demographic (kernel)\n\none row per party (current state only -- sector rarely changes)\n\n**Owner:** Party & agreement data owner (synthetic)  **Freshness:** daily\n\n**Grain:** one row per party (current state only -- sector rarely changes)  **Key:** prty_id\n\n**As-of:** not versioned\n\n**Business concepts:** Party\n\n**Joins to:**\n- party.prty_id = party_demographic.prty_id (Party joins PARTY_DEMOGRAPHIC on PRTY_ID)\n\n_Generated from config/entities_fdm.yaml by datainsights/deploy/catalog_spec.py. Synthetic data._",
+      "relationships": {
+        "joinGuidance": "Join only on the relationships listed. ",
+        "relationships": "party.prty_id = party_demographic.prty_id (Party joins PARTY_DEMOGRAPHIC on PRTY_ID)"
+      },
+      "table": "party_demographic",
+      "terms": [
+        "Party"
+      ]
+    },
+    "kernel.party_locator": {
+      "columns": {
+        "country_cd": {
+          "description": "string, required; ISO 3166-1 alpha-2; means: Party.country_code",
+          "restricted": false,
+          "terms": [
+            "Party"
+          ]
+        },
+        "prty_id": {
+          "description": "string, required",
+          "restricted": false,
+          "terms": []
+        }
+      },
+      "contract": {
+        "asOfRule": "not versioned",
+        "bitemporal": "no",
+        "contractRef": "config/entities_fdm.yaml",
+        "domain": "kernel",
+        "freshness": "daily",
+        "grain": "one row per party (current state only)",
+        "owner": "Party & agreement data owner (synthetic)",
+        "primaryKey": "prty_id",
+        "provenance": "invented table shape (synthetic)",
+        "restrictedColumns": ""
+      },
+      "description": "one row per party (current state only)",
+      "domain": "kernel",
+      "entity": "PARTY_LOCATOR",
+      "readme": "## party_locator (kernel)\n\none row per party (current state only)\n\n**Owner:** Party & agreement data owner (synthetic)  **Freshness:** daily\n\n**Grain:** one row per party (current state only)  **Key:** prty_id\n\n**As-of:** not versioned\n\n**Business concepts:** Party\n\n**Joins to:**\n- party.prty_id = party_locator.prty_id (Party joins PARTY_LOCATOR on PRTY_ID)\n\n_Generated from config/entities_fdm.yaml by datainsights/deploy/catalog_spec.py. Synthetic data._",
+      "relationships": {
+        "joinGuidance": "Join only on the relationships listed. ",
+        "relationships": "party.prty_id = party_locator.prty_id (Party joins PARTY_LOCATOR on PRTY_ID)"
+      },
+      "table": "party_locator",
+      "terms": [
+        "Party"
+      ]
+    },
+    "lending.agreement_collateral_item": {
+      "columns": {
+        "agrmnt_id": {
+          "description": "string, required; means: CollateralValuation.account_id",
+          "restricted": false,
+          "terms": [
+            "CollateralValuation"
+          ]
+        },
+        "cltrl_item_id": {
+          "description": "string, required",
+          "restricted": false,
+          "terms": []
+        }
+      },
+      "contract": {
+        "asOfRule": "not versioned",
+        "bitemporal": "no",
+        "contractRef": "config/entities_fdm.yaml",
+        "domain": "lending",
+        "freshness": "daily",
+        "grain": "one row per facility-to-collateral link",
+        "owner": "Lending data owner (synthetic)",
+        "primaryKey": "agrmnt_id, cltrl_item_id",
+        "provenance": "contracted columns",
+        "restrictedColumns": ""
+      },
+      "description": "one row per facility-to-collateral link",
+      "domain": "lending",
+      "entity": "AGREEMENT_COLLATERAL_ITEM",
+      "readme": "## agreement_collateral_item (lending)\n\none row per facility-to-collateral link\n\n**Owner:** Lending data owner (synthetic)  **Freshness:** daily\n\n**Grain:** one row per facility-to-collateral link  **Key:** agrmnt_id, cltrl_item_id\n\n**As-of:** not versioned\n\n**Business concepts:** CollateralValuation\n\n**Joins to:**\n- agreement.agrmnt_id = agreement_collateral_item.agrmnt_id (CollateralValuation joins AGREEMENT on AGRMNT_ID; CollateralValuation.account_id references Account)\n- agreement_collateral_item.cltrl_item_id = collateral_item_value.cltrl_item_id (CollateralValuation joins AGREEMENT_COLLATERAL_ITEM on CLTRL_ITEM_ID)\n\n_Generated from config/entities_fdm.yaml by datainsights/deploy/catalog_spec.py. Synthetic data._",
+      "relationships": {
+        "joinGuidance": "Join only on the relationships listed. Cross-domain: kernel<->lending. ",
+        "relationships": "agreement.agrmnt_id = agreement_collateral_item.agrmnt_id (CollateralValuation joins AGREEMENT on AGRMNT_ID; CollateralValuation.account_id references Account)\nagreement_collateral_item.cltrl_item_id = collateral_item_value.cltrl_item_id (CollateralValuation joins AGREEMENT_COLLATERAL_ITEM on CLTRL_ITEM_ID)"
+      },
+      "table": "agreement_collateral_item",
+      "terms": [
+        "CollateralValuation"
+      ]
+    },
+    "lending.collateral_item": {
+      "columns": {
+        "cltrl_item_id": {
+          "description": "string, required",
+          "restricted": false,
+          "terms": []
+        },
+        "cltrl_item_typ_cd": {
+          "description": "string, required",
+          "restricted": false,
+          "terms": []
+        }
+      },
+      "contract": {
+        "asOfRule": "not versioned",
+        "bitemporal": "no",
+        "contractRef": "config/entities_fdm.yaml",
+        "domain": "lending",
+        "freshness": "daily",
+        "grain": "one row per collateral item",
+        "owner": "Lending data owner (synthetic)",
+        "primaryKey": "cltrl_item_id",
+        "provenance": "invented table shape (synthetic)",
+        "restrictedColumns": ""
+      },
+      "description": "one row per collateral item",
+      "domain": "lending",
+      "entity": "COLLATERAL_ITEM",
+      "readme": "## collateral_item (lending)\n\none row per collateral item\n\n**Owner:** Lending data owner (synthetic)  **Freshness:** daily\n\n**Grain:** one row per collateral item  **Key:** cltrl_item_id\n\n**As-of:** not versioned\n\n_Generated from config/entities_fdm.yaml by datainsights/deploy/catalog_spec.py. Synthetic data._",
+      "relationships": {
+        "joinGuidance": "Join only on the relationships listed. ",
+        "relationships": "none declared"
+      },
+      "table": "collateral_item",
+      "terms": []
+    },
+    "lending.collateral_item_value": {
+      "columns": {
+        "cltrl_item_id": {
+          "description": "string, required; means: CollateralValuation.collateral_id",
+          "restricted": false,
+          "terms": [
+            "CollateralValuation"
+          ]
+        },
+        "cltrl_val_amt": {
+          "description": "decimal, required; means: CollateralValuation.value",
+          "restricted": false,
+          "terms": [
+            "CollateralValuation"
+          ]
+        },
+        "cltrl_valutn_mthd_cd": {
+          "description": "string, required",
+          "restricted": false,
+          "terms": []
+        },
+        "effective_end_dt": {
+          "description": "date; means: CollateralValuation.valid_to",
+          "restricted": false,
+          "terms": [
+            "CollateralValuation"
+          ]
+        },
+        "effective_start_dt": {
+          "description": "date, required; means: CollateralValuation.valid_from, CollateralValuation.valued_at",
+          "restricted": false,
+          "terms": [
+            "CollateralValuation"
+          ]
+        }
+      },
+      "contract": {
+        "asOfRule": "valid at date D: effective_start_dt <= D AND (effective_end_dt IS NULL OR effective_end_dt > D)",
+        "bitemporal": "yes",
+        "contractRef": "config/entities_fdm.yaml",
+        "domain": "lending",
+        "freshness": "daily",
+        "grain": "one row per collateral item per effective-dated valuation",
+        "owner": "Lending data owner (synthetic)",
+        "primaryKey": "cltrl_item_id, effective_start_dt",
+        "provenance": "contracted columns",
+        "restrictedColumns": ""
+      },
+      "description": "one row per collateral item per effective-dated valuation",
+      "domain": "lending",
+      "entity": "COLLATERAL_ITEM_VALUE",
+      "readme": "## collateral_item_value (lending)\n\none row per collateral item per effective-dated valuation\n\n**Owner:** Lending data owner (synthetic)  **Freshness:** daily\n\n**Grain:** one row per collateral item per effective-dated valuation  **Key:** cltrl_item_id, effective_start_dt\n\n**As-of:** valid at date D: effective_start_dt <= D AND (effective_end_dt IS NULL OR effective_end_dt > D)\n\n**Business concepts:** CollateralValuation\n\n**Joins to:**\n- agreement_collateral_item.cltrl_item_id = collateral_item_value.cltrl_item_id (CollateralValuation joins AGREEMENT_COLLATERAL_ITEM on CLTRL_ITEM_ID)\n\n_Generated from config/entities_fdm.yaml by datainsights/deploy/catalog_spec.py. Synthetic data._",
+      "relationships": {
+        "joinGuidance": "Join only on the relationships listed. Bi-temporal: apply the as-of rule to every versioned side of a join.",
+        "relationships": "agreement_collateral_item.cltrl_item_id = collateral_item_value.cltrl_item_id (CollateralValuation joins AGREEMENT_COLLATERAL_ITEM on CLTRL_ITEM_ID)"
+      },
+      "table": "collateral_item_value",
+      "terms": [
+        "CollateralValuation"
+      ]
+    },
+    "lending.mortgage_agreement": {
+      "columns": {
+        "agrmnt_id": {
+          "description": "string, required",
+          "restricted": false,
+          "terms": []
+        },
+        "mort_fxed_rt_end_dt": {
+          "description": "date; null = not on a fixed rate; means: Account.fixed_rate_end_date",
+          "restricted": false,
+          "terms": [
+            "Account"
+          ]
+        }
+      },
+      "contract": {
+        "asOfRule": "not versioned",
+        "bitemporal": "no",
+        "contractRef": "config/entities_fdm.yaml",
+        "domain": "lending",
+        "freshness": "daily",
+        "grain": "one row per mortgage-type agreement (subtype extension of AGREEMENT)",
+        "owner": "Lending data owner (synthetic)",
+        "primaryKey": "agrmnt_id",
+        "provenance": "contracted columns",
+        "restrictedColumns": ""
+      },
+      "description": "one row per mortgage-type agreement (subtype extension of AGREEMENT)",
+      "domain": "lending",
+      "entity": "MORTGAGE_AGREEMENT",
+      "readme": "## mortgage_agreement (lending)\n\none row per mortgage-type agreement (subtype extension of AGREEMENT)\n\n**Owner:** Lending data owner (synthetic)  **Freshness:** daily\n\n**Grain:** one row per mortgage-type agreement (subtype extension of AGREEMENT)  **Key:** agrmnt_id\n\n**As-of:** not versioned\n\n**Business concepts:** Account\n\n**Joins to:**\n- agreement.agrmnt_id = mortgage_agreement.agrmnt_id (Account joins MORTGAGE_AGREEMENT on AGRMNT_ID)\n\n_Generated from config/entities_fdm.yaml by datainsights/deploy/catalog_spec.py. Synthetic data._",
+      "relationships": {
+        "joinGuidance": "Join only on the relationships listed. Cross-domain: kernel<->lending. ",
+        "relationships": "agreement.agrmnt_id = mortgage_agreement.agrmnt_id (Account joins MORTGAGE_AGREEMENT on AGRMNT_ID)"
+      },
+      "table": "mortgage_agreement",
+      "terms": [
+        "Account"
+      ]
+    },
+    "market_events.tender_events": {
+      "columns": {},
+      "contract": {
+        "asOfRule": "not versioned",
+        "bitemporal": "no",
+        "contractRef": "config/marketplace.yaml",
+        "domain": "market_events",
+        "freshness": "on arrival",
+        "grain": "one row per event",
+        "owner": "Market intelligence (synthetic)",
+        "primaryKey": "event_id",
+        "provenance": "declared in config/marketplace.yaml",
+        "restrictedColumns": ""
+      },
+      "description": "One row per exogenous event the exposure qualifier can match to clients.",
+      "domain": "market_events",
+      "entity": null,
+      "readme": "## tender_events (market_events)\n\nOne row per exogenous event the exposure qualifier can match to clients.\n\n**Owner:** Market intelligence (synthetic)  **Freshness:** on arrival\n\n**Grain:** one row per event  **Key:** event_id\n\n**As-of:** not versioned\n\n_Generated from config/marketplace.yaml by datainsights/deploy/catalog_spec.py. Synthetic data._",
+      "relationships": {
+        "joinGuidance": "Join only on the relationships listed. ",
+        "relationships": "none declared"
+      },
+      "table": "tender_events",
+      "terms": []
+    }
+  },
+  "auto_approve": true,
+  "consumers": {
+    "nba-agents": {
+      "description": "CONSUMER -- the NBA agents on AgentCore. Explore here what the agents read.",
+      "subscribes": [
+        "party-and-accounts",
+        "lending-and-collateral",
+        "market-events"
+      ]
+    },
+    "rm-analytics": {
+      "description": "CONSUMER -- analysts and RMs exploring lending and events (a second, narrower subscriber).",
+      "subscribes": [
+        "lending-and-collateral",
+        "market-events"
+      ]
+    }
+  },
+  "data_products": {
+    "lending-and-collateral": {
+      "assets": [
+        "agreement_collateral_item",
+        "collateral_item",
+        "collateral_item_value",
+        "mortgage_agreement"
+      ],
+      "description": "Mortgage terms and collateral valuations over time.",
+      "domain": "lending",
+      "restricted_to": null,
+      "terms": [
+        "CollateralValuation",
+        "Account"
+      ]
+    },
+    "market-events": {
+      "assets": [
+        "tender_events"
+      ],
+      "description": "Simulated public tender awards, by country and sector.",
+      "domain": "market_events",
+      "restricted_to": null,
+      "terms": []
+    },
+    "party-and-accounts": {
+      "assets": [
+        "agreement",
+        "agreement_daily_balance",
+        "event_financial",
+        "party",
+        "party_agreement",
+        "party_demographic",
+        "party_locator"
+      ],
+      "description": "Clients, their accounts and facilities, daily balances and transactions. Bi-temporal; query *_current or with an as-of predicate.",
+      "domain": "kernel",
+      "restricted_to": [
+        "nba-agents"
+      ],
+      "terms": [
+        "Party",
+        "Account",
+        "BalanceObservation",
+        "Transaction"
+      ]
+    }
+  },
+  "form_types": {
+    "DataProductContract": "structure DataProductContract {\n    domain: String\n    owner: String\n    grain: String\n    primaryKey: String\n    bitemporal: String\n    asOfRule: String\n    freshness: String\n    provenance: String\n    restrictedColumns: String\n    contractRef: String\n}",
+    "DataRelationships": "structure DataRelationships {\n    relationships: String\n    joinGuidance: String\n}"
+  },
+  "generated_from": [
+    "config/bindings/fdm.yaml",
+    "config/categories.yaml",
+    "config/entities_fdm.yaml",
+    "config/marketplace.yaml",
+    "config/semantic_model.yaml"
+  ],
+  "glossaries": {
+    "Banking concepts": {
+      "Account": "An agreement held by a party -- deposit, facility or mortgage -- with its limit and key dates.",
+      "BalanceObservation": "The ledger balance of one account on one day.",
+      "CollateralValuation": "The value of one collateral item securing an account, over time.",
+      "Party": "A client of the bank -- an organisation or individual -- with its segment, sector, country and relationship manager.",
+      "PartyMetricVersion": "A dated metric about a party (not available in the FDM source yet).",
+      "RiskGradeVersion": "The internal risk grade of a party over time (one row per effective-dated version).",
+      "Transaction": "One posted financial event on an account -- amount, direction and currency."
+    },
+    "NBA categories": {
+      "Advisory Only": "Relationship conversation, no clear product yet",
+      "Capex Financing": "Likely needs equipment/transition financing",
+      "Financing Need": "Likely needs a loan, guarantee, or credit line",
+      "Hedging Need": "Likely needs an FX/commodity hedge",
+      "Risk Review": "Credit/risk awareness, not a sales opportunity",
+      "Treasury Opportunity": "Likely has surplus cash for deposit/investment"
+    }
+  },
+  "governance_project": "governance",
+  "producers": {
+    "kernel": {
+      "description": "Tier-1 FDM kernel -- parties, agreements, balances, financial events. Used by every consumer.",
+      "owner": "Party & agreement data owner (synthetic)",
+      "project": "kernel"
+    },
+    "lending": {
+      "description": "Tier-3 lending extension -- mortgages and collateral.",
+      "owner": "Lending data owner (synthetic)",
+      "project": "lending"
+    },
+    "market_events": {
+      "description": "Exogenous events (simulated public tender awards) matched to clients only on confirmed exposure.",
+      "owner": "Market intelligence (synthetic)",
+      "project": "market-events"
+    }
+  }
+}

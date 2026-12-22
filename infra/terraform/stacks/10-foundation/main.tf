@@ -10,6 +10,14 @@ data "aws_iam_session_context" "current" {
 }
 
 locals {
+  # The data-mesh domains, DERIVED (not typed in twice): every publisher domain
+  # in config/marketplace.yaml (via catalog_spec.json) and every contract
+  # domain (via lake_tables.json), both generated files committed under
+  # 20-data-mesh. One lake bucket and one LF-tag value each.
+  catalog_domains = keys(jsondecode(file("${path.module}/../20-data-mesh/catalog_spec.json")).producers)
+  table_domains   = jsondecode(file("${path.module}/../20-data-mesh/lake_tables.json")).domains
+  data_domains    = sort(distinct(concat(local.catalog_domains, local.table_domains, var.extra_data_domains)))
+
   name       = "${var.project}-${var.environment}"
   account_id = data.aws_caller_identity.current.account_id
   tags = {
@@ -47,17 +55,19 @@ resource "aws_kms_alias" "lake" {
 #   s3://<bucket>/curated/<table>/part-*.parquet  the domain's data product
 
 module "lake" {
-  source      = "../../modules/secure_bucket"
-  for_each    = toset(var.data_domains)
-  name        = "${local.name}-${replace(each.key, "_", "-")}-${local.account_id}"
-  kms_key_arn = aws_kms_key.lake.arn
-  tags        = { domain = each.key, data-product = "${each.key}-curated" }
+  source        = "../../modules/secure_bucket"
+  for_each      = toset(local.data_domains)
+  name          = "${local.name}-${replace(each.key, "_", "-")}-${local.account_id}"
+  kms_key_arn   = aws_kms_key.lake.arn
+  tags          = { domain = each.key, data-product = "${each.key}-curated" }
+  force_destroy = var.ephemeral
 }
 
 module "artifacts" {
-  source      = "../../modules/secure_bucket"
-  name        = "${local.name}-artifacts-${local.account_id}"
-  kms_key_arn = aws_kms_key.lake.arn
+  source        = "../../modules/secure_bucket"
+  name          = "${local.name}-artifacts-${local.account_id}"
+  kms_key_arn   = aws_kms_key.lake.arn
+  force_destroy = var.ephemeral
 }
 
 module "athena_results" {
@@ -65,6 +75,7 @@ module "athena_results" {
   name                               = "${local.name}-athena-results-${local.account_id}"
   kms_key_arn                        = aws_kms_key.lake.arn
   noncurrent_version_expiration_days = 1
+  force_destroy                      = var.ephemeral
 }
 
 resource "aws_s3_bucket_lifecycle_configuration" "athena_results_expiry" {
@@ -107,6 +118,7 @@ resource "aws_athena_workgroup" "agents" {
 resource "aws_ecr_repository" "agent" {
   name                 = "${local.name}/nba-agent"
   image_tag_mutability = "IMMUTABLE"
+  force_delete         = var.ephemeral
   image_scanning_configuration {
     scan_on_push = true
   }
@@ -136,7 +148,9 @@ resource "aws_ecr_lifecycle_policy" "agent" {
 # before applying.
 
 resource "aws_lakeformation_data_lake_settings" "this" {
-  admins = distinct(concat([data.aws_iam_session_context.current.issuer_arn], var.lake_admin_arns))
+  # the platform role is an admin so the marketplace step can grant SMUS
+  # project roles access to each producer's database
+  admins = distinct(compact(concat([data.aws_iam_session_context.current.issuer_arn], var.lake_admin_arns, [var.platform_role_arn])))
   parameters = {
     CROSS_ACCOUNT_VERSION = "4"
   }
@@ -144,7 +158,7 @@ resource "aws_lakeformation_data_lake_settings" "this" {
 
 resource "aws_lakeformation_lf_tag" "domain" {
   key        = "domain"
-  values     = var.data_domains
+  values     = local.data_domains
   depends_on = [aws_lakeformation_data_lake_settings.this]
 }
 

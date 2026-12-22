@@ -28,17 +28,27 @@ locals {
 
   # ONE source of truth: config/entities_fdm.yaml -> lake_tables.json
   # (python -m datainsights.deploy.lake_contract; CI fails if stale).
-  spec           = jsondecode(file("${path.module}/lake_tables.json"))
-  table_domains  = toset(local.spec.domains)
-  tables_by_dom  = { for d in local.table_domains : d => [for t in local.spec.tables : t if t.domain == d] }
-  events_domain  = "market_events"
-  glossary_terms = { for k, v in yamldecode(file("${path.module}/../../../../config/categories.yaml")).categories : v.label => v.description }
+  spec          = jsondecode(file("${path.module}/lake_tables.json"))
+  table_domains = toset(local.spec.domains)
+  tables_by_dom = { for d in local.table_domains : d => [for t in local.spec.tables : t if t.domain == d] }
+  events_domain = "market_events"
+
+  # ONE source of truth for the business catalog: config/marketplace.yaml +
+  # the semantic layer -> catalog_spec.json (python -m datainsights.deploy.catalog_spec).
+  catalog = jsondecode(file("${path.module}/catalog_spec.json"))
+}
+
+check "catalog_producers_are_mesh_domains" {
+  assert {
+    condition     = length(setsubtract(toset(keys(local.catalog.producers)), toset(local.f.data_domains))) == 0
+    error_message = "catalog_spec.json names a producer domain with no lake bucket -- re-apply 10-foundation first (it derives its lake buckets from this file)."
+  }
 }
 
 check "contract_domains_have_lake_buckets" {
   assert {
     condition     = length(setsubtract(local.table_domains, toset(local.f.data_domains))) == 0
-    error_message = "lake_tables.json names a domain with no lake bucket -- add it to 10-foundation's data_domains."
+    error_message = "lake_tables.json names a domain with no lake bucket -- re-apply 10-foundation first (it derives its lake buckets from this file)."
   }
 }
 
@@ -125,9 +135,15 @@ module "domain" {
   source   = "../../modules/lake_domain"
   for_each = local.tables_by_dom
 
-  name_prefix             = local.name
-  domain                  = each.key
-  tables                  = each.value
+  name_prefix = local.name
+  domain      = each.key
+  tables      = each.value
+  business_docs = {
+    for a in values(local.catalog.assets) : a.table => {
+      description = a.readme
+      columns     = { for c, v in a.columns : c => v.description }
+    } if a.domain == each.key
+  }
   lake_bucket             = local.f.lake_buckets[each.key]
   artifacts_bucket        = local.f.artifacts_bucket
   kms_key_arn             = local.f.kms_key_arn
@@ -244,7 +260,20 @@ module "smus" {
   private_subnet_ids      = local.f.private_subnet_ids
   azs                     = local.f.azs
   producer_domains        = merge({ for d, m in module.domain : d => m.database }, { (local.events_domain) = aws_glue_catalog_database.events.name })
-  owner_arns              = var.smus_owner_arns
+  owner_arns              = distinct(compact(concat(var.smus_owner_arns, [var.platform_role_arn])))
   identity_center_enabled = var.smus_identity_center_enabled
-  glossary_terms          = local.glossary_terms
+  producer_projects       = { for d, v in local.catalog.producers : d => v.project }
+  consumer_projects       = { for c, v in local.catalog.consumers : c => v.description }
+  governance_project_name = local.catalog.governance_project
+  glossaries              = local.catalog.glossaries
+  form_types              = local.catalog.form_types
+  ephemeral               = var.ephemeral
+}
+
+# The marketplace script reads the spec from here (same bytes Terraform used).
+resource "aws_s3_object" "catalog_spec" {
+  bucket       = local.f.artifacts_bucket.id
+  key          = "catalog/catalog_spec.json"
+  content      = file("${path.module}/catalog_spec.json")
+  content_type = "application/json"
 }

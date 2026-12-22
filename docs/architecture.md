@@ -501,3 +501,6 @@ by the one pipeline above; its `large_incoming_payment` detector, ported
 canonically (same statistics, fires on 45 of 606 legacy clients);
 `evaluation/evaluate.py`, kept as the only ground-truth reader until R18.
 `docs/changelog.md` M25 records the move.
+
+## Evaluation lab (`lab/`)
+A separate package that evaluates LLM suitability with an Analyst agent over synthetic data, using deterministic evaluators. It reuses the SQL guard and `LLMConfig` and touches no domain code. See `docs/lab_design.md` (design), `docs/lab_runbook.md` (local), `docs/lab_aws.md` (AWS).

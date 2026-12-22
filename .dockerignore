@@ -9,6 +9,14 @@
 !external_events/*.py
 !config/
 !prompts/
+!lab/
+!infra
+infra/*
+!infra/lambda
+infra/lambda/*
+!infra/lambda/marketplace_tools
+infra/lambda/marketplace_tools/*
+!infra/lambda/marketplace_tools/sql_guard.py
 **/__pycache__
 **/*.pyc
 **/protected_evaluator_only/**

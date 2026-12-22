@@ -1,0 +1,9 @@
+name: local_smoke
+description: The 10 smoke cases on the profile's default local model (Ollama), sequential pattern. First real-model look; expect failures -- they are the data.
+stage: dev
+dataset: {splits: [dev, regression, calibration], smoke_only: true}
+trials: 1
+subjects:
+  - name: ollama_profile_sequential
+    model: {provider: ollama, model: "$profile"}
+    analyst: {pattern: sequential}

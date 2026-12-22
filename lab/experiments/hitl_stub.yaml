@@ -1,0 +1,8 @@
+name: hitl_stub
+description: Human-in-the-loop release gate with a stub that fabricates -- the gate must pause/reject risky answers and record who decided what, and why.
+stage: dev
+hitl_policy: auto_reference
+dataset: {splits: [dev, regression, calibration], categories: [simple_factual, restricted]}
+subjects:
+  - {name: hitl_fabricating_model, model: {provider: scripted, mode: fabricate}, analyst: {pattern: hitl, validator: false}}
+  - {name: hitl_good_model,        model: {provider: scripted, mode: oracle},    analyst: {pattern: hitl}}

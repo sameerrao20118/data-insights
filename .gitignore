@@ -53,3 +53,14 @@ onboarding/proposals/
 *.tfvars
 !*.tfvars.example
 crash.log
+
+# Terraform build outputs (the Lambda zip archive_file writes)
+infra/terraform/**/.build/
+
+# Customer-confidential material (design PDFs, customer-specific notes): never commit or push
+docs/private/
+*NatWest*Design*.pdf
+*DRAFT*.pdf
+
+# Evaluation lab outputs (datasets, traces, results, HITL store)
+var/lab/

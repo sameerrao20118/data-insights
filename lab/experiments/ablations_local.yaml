@@ -1,0 +1,12 @@
+name: ablations_local
+description: One factor at a time on a local model -- without semantic context, without the validation gate, with a deterministic planner or narrator.
+stage: dev
+dataset: {splits: [dev, regression]}
+trials: 1
+subjects:
+  - {name: baseline,               model: {provider: ollama, model: "$profile"}, analyst: {pattern: sequential}}
+  - {name: no_semantic_context,    model: {provider: ollama, model: "$profile"}, analyst: {pattern: sequential, semantic_context: false}}
+  - {name: no_validation_gate,     model: {provider: ollama, model: "$profile"}, analyst: {pattern: sequential, validator: false}}
+  - {name: deterministic_planner,  model: {provider: ollama, model: "$profile"}, analyst: {pattern: sequential, planner: deterministic}}
+  - {name: deterministic_narrator, model: {provider: ollama, model: "$profile"}, analyst: {pattern: sequential, narrator: deterministic}}
+  - {name: reduced_context,        model: {provider: ollama, model: "$profile"}, analyst: {pattern: sequential, max_tables: 3}}

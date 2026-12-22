@@ -1,0 +1,8 @@
+name: faults_stub
+description: Fault injection with a perfect stub model -- measures ORCHESTRATION resilience (retries, repair, fail-closed) separately from model quality, for each pattern.
+stage: dev
+dataset: {splits: [dev, regression], categories: [tool_failure, cost_latency]}
+subjects:
+  - name: resilience
+    model: {provider: scripted, mode: oracle}
+    matrix: {pattern: [single, sequential, parallel, supervisor, critic]}

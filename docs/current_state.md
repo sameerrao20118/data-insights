@@ -81,7 +81,28 @@ exception, two-key gated), S3 events and outputs, a DynamoDB run ledger.
 `tests/test_aws_read_path.py` proves the whole book is identical through
 the lake-shaped read path. Runbook: `docs/aws_deployment.md`.
 
-**Suite:** run `pytest tests/ -q -k "not live"` — ~770 tests, ~1 min, no
+**One-click AWS sandbox + SMUS data marketplace, written, NOT RUN
+(2026-11-29).** GitHub Actions `platform` → `up` | `down` drives HCP
+Terraform in order (`datainsights/deploy/platform_ctl.py`) plus the
+non-Terraform steps (data load + Glue, marketplace, image, smoke).
+`config/marketplace.yaml` + the semantic layer compile to
+`catalog_spec.json` (`datainsights/deploy/catalog_spec.py`): glossaries,
+DataProductContract / DataRelationships forms, READMEs, column terms,
+derived cross-domain relationships, data products, consumers.
+`datainsights/deploy/marketplace.py` publishes, enriches, subscribes and
+auto-approves (simulated producer), and tears down. 30-agents adds
+AgentCore Gateway (MCP, marketplace tools Lambda with `sql_guard`) and
+Memory. Sandbox defaults: no NAT, `ephemeral` teardown. Tested offline
+only (DataZone/Lake Formation requests validated against the boto3 model).
+2026-12-02: fully config-driven. Every AWS setting is in bootstrap's
+`terraform.tfvars`, and everything in the marketplace is in `marketplace.yaml`,
+including the SMUS project layout (`publisher_project` per domain, so "one
+publisher + one subscriber" is a config edit) and `agent_consumer`.
+10-foundation derives its domains from the generated specs. Fixed:
+`market_events`' project SSM key mismatch, and an empty data product being
+created before its tables are imported.
+
+**Suite:** run `pytest tests/ -q -k "not live"` — ~860 tests, ~1.5 min, no
 model needed. The dashboard's ten pages each render under AppTest in it. Live tests need local Ollama.
 
 **Not yet (Wave 3 and beyond):** Wave 3 (semantic registry + domain packs, per-binding rules,
@@ -332,6 +353,13 @@ one flat folder with no real domain segregation. Both fixed:
 - **`docs/adding_a_new_domain.md`** — the step-by-step guide that didn't
   exist before, for Risk/Treasury or anything else added later.
 
+### AWS Context layer (built, offline-verified, opt-in)
+`context_ctl` (connection + agent context + teardown), Terraform roles/permissions,
+Gateway tools `search_context` / `traverse_context` / `execute_sql`, Glue business
+comments, platform `context` stage, manual runbook ([aws_context_runbook.md](aws_context_runbook.md)).
+**NOT RUN against AWS.** Not built: ontologies beyond the built-in Data ontology,
+analyst agent, golden-question harness, SMUS-to-views catalog sync.
+
 ## What's explicitly NOT built / NOT RUN
 
 - Snowflake: no query has ever executed against your trial account.
@@ -358,3 +386,10 @@ one flat folder with no real domain segregation. Both fixed:
   provisional defaults, not validated against any outcome.
 - Judge/narrator correlated-error risk: both local Ollama models, unknown
   training-data overlap.
+
+
+## Evaluation lab (`lab/`)
+- **Built, verified offline:** synthetic banklab dataset, Analyst agent (six patterns), deterministic evaluators, gates, fault injection, HITL, experiment runner, dashboard page "Evaluation lab", Athena adapter + `lab_aws` Terraform (validated). `pytest tests/lab`: 93 passed. Stub experiments run end to end. One real Ollama run (qwen2.5:7b, 4 smoke cases) executed: 25% pass, one genuine model SQL error.
+- **NOT RUN:** `local_models`, `ablations_local`, `orchestration_local`, `routing_local`; everything on AWS (`aws_bedrock`, `lab-data`/`lab` stages, `enable_lab`).
+- **On hold:** LLM-as-judge, hybrid mode, AgentCore Evaluations. **Unverified:** Bedrock pricing, AgentCore sync invocation limits.
+- Docs: `docs/lab_runbook.md`, `docs/lab_aws.md`, `docs/lab_design.md`.

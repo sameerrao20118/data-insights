@@ -50,11 +50,7 @@ output "lf_tags" {
 }
 
 output "data_domains" {
-  value = var.data_domains
-}
-
-output "github_image_push_role_arn" {
-  value = local.github_enabled ? aws_iam_role.github_image_push[0].arn : null
+  value = local.data_domains
 }
 
 resource "aws_ssm_parameter" "discovery" {

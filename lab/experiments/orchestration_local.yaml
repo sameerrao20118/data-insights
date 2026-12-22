@@ -1,0 +1,10 @@
+name: orchestration_local
+description: Single vs multi-agent patterns on one local model, 3 trials each. Does the extra machinery buy accuracy per extra LLM call and token? (see summary.vs_first)
+stage: dev
+dataset: {splits: [dev, regression]}
+trials: 3
+subjects:
+  - name: pattern
+    model: {provider: ollama, model: "$profile"}
+    temperature: 0.2
+    matrix: {pattern: [single, sequential, critic, parallel]}

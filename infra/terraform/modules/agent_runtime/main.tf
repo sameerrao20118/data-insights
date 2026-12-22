@@ -70,6 +70,17 @@ variable "events_s3_uri" {
   type = string
 }
 
+variable "extra_environment" {
+  type        = map(string)
+  default     = {}
+  description = "More runtime environment variables (the Gateway URL, the Memory id)."
+}
+
+variable "ephemeral" {
+  type    = bool
+  default = false
+}
+
 variable "log_retention_days" {
   type    = number
   default = 30
@@ -102,10 +113,11 @@ locals {
 # --- outputs of the agent: its own data product + run ledger -----------------
 
 module "insights" {
-  source      = "../secure_bucket"
-  name        = "${var.name_prefix}-insights-${local.account_id}"
-  kms_key_arn = var.kms_key_arn
-  tags        = { domain = "nba_agents", data-product = "nba-worklist" }
+  source        = "../secure_bucket"
+  name          = "${var.name_prefix}-insights-${local.account_id}"
+  kms_key_arn   = var.kms_key_arn
+  tags          = { domain = "nba_agents", data-product = "nba-worklist" }
+  force_destroy = var.ephemeral
 }
 
 resource "aws_dynamodb_table" "ledger" {
@@ -358,7 +370,7 @@ resource "aws_bedrockagentcore_agent_runtime" "this" {
     server_protocol = "HTTP"
   }
 
-  environment_variables = {
+  environment_variables = merge(var.extra_environment, {
     DATAINSIGHTS_PROFILE                   = "fdm_agentcore"
     DATAINSIGHTS_AGENTCORE_SERVE           = "1"
     DATAINSIGHTS_PAID_AWS_AUTHORIZED       = "1"
@@ -377,7 +389,7 @@ resource "aws_bedrockagentcore_agent_runtime" "this" {
     AGENT_OBSERVABILITY_ENABLED            = "true"
     OTEL_PYTHON_DISTRO                     = "aws_distro"
     OTEL_PYTHON_CONFIGURATOR               = "aws_configurator"
-  }
+  })
 
   depends_on = [
     aws_iam_role_policy.runtime,
@@ -395,6 +407,14 @@ output "runtime_id" {
 
 output "runtime_role_arn" {
   value = aws_iam_role.runtime.arn
+}
+
+output "runtime_role_name" {
+  value = aws_iam_role.runtime.name
+}
+
+output "insights_bucket_arn" {
+  value = module.insights.arn
 }
 
 output "insights_bucket" {

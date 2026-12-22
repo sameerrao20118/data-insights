@@ -33,6 +33,7 @@ resource "aws_ssm_parameter" "discovery" {
     var.enable_smus ? merge(
       { "smus/domain_id" = module.smus[0].domain_id },
       { for p, id in module.smus[0].project_ids : "smus/project/${p}" => id },
+      { "catalog/spec_uri" = "s3://${local.f.artifacts_bucket.id}/${aws_s3_object.catalog_spec.key}" },
     ) : {},
   )
   name  = "/${var.project}/${var.environment}/${each.key}"

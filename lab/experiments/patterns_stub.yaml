@@ -1,0 +1,9 @@
+name: patterns_stub
+description: All six orchestration patterns on every non-held-out case with the oracle stub -- proves the harness, evaluators and patterns end to end (NOT a model comparison).
+stage: dev
+dataset: {splits: [dev, regression, calibration]}
+trials: 1
+subjects:
+  - name: oracle
+    model: {provider: scripted, mode: oracle}
+    matrix: {pattern: [single, sequential, parallel, supervisor, critic, hitl]}

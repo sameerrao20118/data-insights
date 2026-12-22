@@ -1,0 +1,119 @@
+# ONE CLICK: bring the whole AWS sandbox up, or tear it all down.
+#   Actions -> platform -> Run workflow -> action: up | down
+#
+#   up    10-foundation -> 20-data-mesh -> data load + Glue curation
+#         -> SMUS marketplace (publish, enrich, subscribe, approve)
+#         -> agent image -> 30-agents (Runtime + Gateway + Memory) -> AWS Context (opt-in) -> smoke test
+#   down  context teardown -> marketplace teardown -> destroy 30 -> 20 -> 10
+#
+# HCP Terraform does every apply/destroy (datainsights/deploy/platform_ctl.py
+# queues the runs with auto-apply and waits). This workflow only adds the
+# steps Terraform cannot do. Everything bills only while it is up; `down`
+# leaves the bootstrap (HCP workspaces + IAM roles, no cost) in place.
+#
+# Repository settings (bootstrap prints them: terraform output github_settings):
+#   vars.AWS_REGION  vars.AWS_PLATFORM_ROLE_ARN  vars.TFC_ORGANIZATION  vars.DATAINSIGHTS_ENV
+#   secrets.TF_API_TOKEN
+# Until AWS_PLATFORM_ROLE_ARN is set every job is skipped (inert in a fork).
+
+name: platform
+
+on:
+  workflow_dispatch:
+    inputs:
+      action:
+        description: "up = create everything, down = destroy everything"
+        type: choice
+        options: [up, down]
+        default: up
+      run_lab:
+        description: "also run the evaluation lab (Bedrock-backed, costs money; needs enable_lab=true in bootstrap)"
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+  id-token: write
+
+concurrency:
+  group: platform-${{ vars.DATAINSIGHTS_ENV || 'dev' }}
+  cancel-in-progress: false
+
+env:
+  TFC_ORGANIZATION: ${{ vars.TFC_ORGANIZATION }}
+  TF_API_TOKEN: ${{ secrets.TF_API_TOKEN }}
+  DATAINSIGHTS_ENV: ${{ vars.DATAINSIGHTS_ENV || 'dev' }}
+  OLLAMA_NO_CLOUD: "1"
+
+jobs:
+  core:
+    if: ${{ inputs.action == 'up' && vars.AWS_PLATFORM_ROLE_ARN != '' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 150
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - run: pip install -r requirements.txt -r requirements-aws.txt
+      - name: Specs are current (the same check CI runs)
+        run: |
+          python -m datainsights.deploy.lake_contract --check
+          python -m datainsights.deploy.catalog_spec --check
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.AWS_PLATFORM_ROLE_ARN }}
+          aws-region: ${{ vars.AWS_REGION }}
+          role-duration-seconds: 7200
+      - name: foundation -> data mesh -> data -> marketplace
+        run: python -m datainsights.deploy.platform_ctl up --stages foundation,mesh,data,marketplace
+
+  image:
+    needs: core
+    uses: ./.github/workflows/agent-image.yml
+    with:
+      update_workspace: false
+    secrets: inherit
+
+  agents:
+    needs: image
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - run: pip install -r requirements-aws.txt -r requirements-context.txt
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.AWS_PLATFORM_ROLE_ARN }}
+          aws-region: ${{ vars.AWS_REGION }}
+      - name: agents (Runtime + Gateway + Memory) -> AWS Context (opt-in) -> smoke test
+        run: python -m datainsights.deploy.platform_ctl up --stages agents,context,smoke --image-tag "${{ github.sha }}"
+      - name: evaluation lab (opt-in) -- export banklab data, run a small Bedrock experiment inside the runtime
+        if: ${{ inputs.run_lab }}
+        run: |
+          pip install -r requirements.txt
+          python -m datainsights.deploy.platform_ctl up --stages lab-data,lab --lab-limit 10
+
+  down:
+    if: ${{ inputs.action == 'down' && vars.AWS_PLATFORM_ROLE_ARN != '' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 150
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - run: pip install -r requirements-aws.txt -r requirements-context.txt pyyaml
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.AWS_PLATFORM_ROLE_ARN }}
+          aws-region: ${{ vars.AWS_REGION }}
+          role-duration-seconds: 7200
+      - name: context + marketplace teardown -> destroy 30 -> 20 -> 10
+        run: python -m datainsights.deploy.platform_ctl down

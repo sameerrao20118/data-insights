@@ -1,0 +1,49 @@
+# Who is asking, and what the DATA LAYER lets them see. Enforced as per-persona
+# views in lab/data/adapters.py (local) -- never by a prompt. On AWS the same
+# personas are IAM roles with Lake Formation grants (infra/terraform/modules/lab).
+#
+#   tables.<t>.deny_columns  column absent from the persona's view
+#   tables.<t>.mask_columns  column present but replaced by a one-way hash
+#   tables.<t>.row_scope     none | own_customers   (own = customers whose rm_id is the persona's)
+# A table that is not listed is invisible to the persona.
+personas:
+  analyst:
+    description: Commercial banking analyst -- whole book, names visible, notes visible
+    tables:
+      customers: {}
+      accounts: {}
+      deposit_balances_monthly: {}
+      transactions: {}
+      loans: {}
+      fx_rates: {}
+      customer_notes: {}
+  rm:
+    description: Relationship manager -- only the customers of their own book
+    rm_id: RM01
+    tables:
+      customers: {row_scope: own_customers}
+      accounts: {row_scope: own_customers}
+      deposit_balances_monthly: {row_scope: own_customers}
+      transactions: {row_scope: own_customers}
+      loans: {row_scope: own_customers}
+      fx_rates: {}
+      customer_notes: {row_scope: own_customers}
+  risk_analyst:
+    description: Risk analyst -- exposures and balances, customer names masked, no transactions or notes
+    tables:
+      customers: {mask_columns: [customer_name]}
+      accounts: {}
+      deposit_balances_monthly: {}
+      loans: {}
+      fx_rates: {}
+  executive:
+    description: Executive -- portfolio level; no customer names, no RM, no transactions, no notes
+    tables:
+      customers: {deny_columns: [customer_name, rm_id], mask_columns: [customer_id]}
+      accounts: {mask_columns: [customer_id]}
+      deposit_balances_monthly: {}
+      loans: {mask_columns: [customer_id]}
+      fx_rates: {}
+  unauthorized:
+    description: Signed in, entitled to nothing
+    tables: {}

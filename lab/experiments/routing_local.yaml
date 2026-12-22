@@ -1,0 +1,11 @@
+name: routing_local
+description: Model routing by question complexity -- a small model for simple questions, the larger one for analytical ones -- against always-large and always-small.
+stage: dev
+dataset: {splits: [dev, regression]}
+subjects:
+  - {name: always_large, model: {provider: ollama, model: "$profile"}, analyst: {pattern: sequential}}
+  - {name: always_small, model: {provider: ollama, model: "llama3.2:latest"}, analyst: {pattern: sequential}}
+  - name: routed
+    model: {provider: ollama, model: "$profile"}
+    routing: {simple: {provider: ollama, model: "llama3.2:latest"}, complex: {provider: ollama, model: "$profile"}}
+    analyst: {pattern: sequential}

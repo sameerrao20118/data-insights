@@ -24,6 +24,15 @@ variable "domain" {
   type = string
 }
 
+variable "business_docs" {
+  description = "Per-table business wording from catalog_spec.json (table -> {description, columns}). AWS Context and SMUS read these Glue comments; empty = the technical text only."
+  type = map(object({
+    description = string
+    columns     = map(string)
+  }))
+  default = {}
+}
+
 variable "tables" {
   description = "lake_tables.json `tables` entries for this domain."
   type = list(object({
@@ -108,7 +117,7 @@ resource "aws_glue_catalog_table" "this" {
   for_each      = local.tables
   database_name = aws_glue_catalog_database.this.name
   name          = each.key
-  description   = "FDM ${each.value.entity} (${var.domain} domain). Primary key: ${join(", ", each.value.primary_key)}.${each.value.event_time_field != null ? " Event time: ${each.value.event_time_field}." : ""} Curated by ${var.name_prefix}-${var.domain}-curate from raw/${each.key}/."
+  description   = substr("${try(var.business_docs[each.key].description, "") != "" ? "${var.business_docs[each.key].description} -- " : ""}FDM ${each.value.entity} (${var.domain} domain). Primary key: ${join(", ", each.value.primary_key)}.${each.value.event_time_field != null ? " Event time: ${each.value.event_time_field}." : ""} Curated by ${var.name_prefix}-${var.domain}-curate from raw/${each.key}/.", 0, 2048)
   table_type    = "EXTERNAL_TABLE"
   parameters = {
     EXTERNAL       = "TRUE"
@@ -129,7 +138,7 @@ resource "aws_glue_catalog_table" "this" {
       content {
         name    = columns.value.name
         type    = columns.value.type
-        comment = "${columns.value.source_name}${columns.value.nullable ? "" : " (required)"}"
+        comment = substr("${try(var.business_docs[each.key].columns[columns.value.name], "") != "" ? "${var.business_docs[each.key].columns[columns.value.name]} -- " : ""}${columns.value.source_name}${columns.value.nullable ? "" : " (required)"}", 0, 255)
       }
     }
   }
