@@ -8,7 +8,7 @@ point was a guess. Grouping is presentation only: PAGES stays the single
 dispatch table, so nothing about page rendering or the suite's
 parametrization changes."""
 
-from dashboard.tabs import (aws, digests, discover, explore, how_it_works, lab, ml, onboard, overview,
+from dashboard.tabs import (academy_callflow, academy_evals, academy_patterns, academy_readiness, aws, digests, discover, explore, how_it_works, lab, ml, onboard, overview,
                             proofs, status, technique)
 
 PAGES = {
@@ -24,6 +24,10 @@ PAGES = {
     "AWS target architecture": aws.render,
     "Evaluation lab": lab.render,
     "Status": status.render,
+    "Agent patterns": academy_patterns.render,
+    "Agent evals": academy_evals.render,
+    "Agent readiness": academy_readiness.render,
+    "Agent call flow": academy_callflow.render,
 }
 
 # (group label, pages in it). Order here is the sidebar order; every key
@@ -39,4 +43,6 @@ PAGE_GROUPS = [
     ("Set up", ["Onboard a source", "ML opportunities"]),
     ("Understand", ["Overview", "How it works", "Technique reference"]),
     ("Evidence", ["Verification proofs", "AWS target architecture", "Evaluation lab", "Status"]),
+    # A separate learning area (agent_academy/); it shares nothing with the pipeline.
+    ("Agent academy", ["Agent patterns", "Agent call flow", "Agent evals", "Agent readiness"]),
 ]

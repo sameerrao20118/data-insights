@@ -211,6 +211,10 @@ want to DO, not by which phase built it:
 | **Digests** | The markdown digest output |
 | **Technique reference** | Which stage is statistical vs. rule-based vs. LLM, and why |
 | **Status** | The narration run record from `var/agent_traces.db` — traces, recommendations narrated, template fallbacks, and which model produced them |
+| **Agent patterns** | Separate learning area: run 20 agentic patterns on an invented shop with local Ollama, and see every model and tool call (`agent_academy/README.md`) |
+| **Agent call flow** | Separate learning area: for each use case, a generated diagram from the code down to the Ollama request, the exact lines that call the model, and a live log of the requests |
+| **Agent evals** | Separate learning area: run eval suites, compare variants, run an eval loop, calibrate a model judge |
+| **Agent readiness** | Separate learning area: production gates over your latest eval runs, run monitoring, reference links |
 
 Explore a source / Digests / Status work read-only against whatever is
 already in `var/` and `data_generator/` — you don't have to click "run"
